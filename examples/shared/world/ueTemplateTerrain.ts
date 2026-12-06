@@ -16,29 +16,29 @@ import {
 } from 'three/tsl'
 
 export interface UETemplateTerrainOptions {
-  /** Total square terrain span in meters. Defaults to 720. */
+  /** Total square terrain span in meters. Defaults to 1600 (UE5 Open World scale). */
   size?: number
-  /** Grid subdivisions per axis. Defaults to 220. */
+  /** Grid subdivisions per axis. Defaults to 280. */
   segments?: number
-  /** Maximum rim mountain height in meters. Defaults to 54. */
+  /** Maximum rim mountain height in meters. Defaults to 125. */
   maxHeight?: number
-  /** World-space checkerboard tile size in meters. Defaults to 2.0. */
+  /** World-space checkerboard tile size in meters. Defaults to 1.2. */
   tileSize?: number
 }
 
-// Deterministic 2D hash & value noise for procedural UE5-style rolling hills
 function hash2(ix: number, iz: number): number {
   const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453123
   return n - Math.floor(n)
 }
 
+// Quintic C2-continuous value noise (prevents faceted triangle ridges up close)
 function valueNoise2D(x: number, z: number): number {
   const ix = Math.floor(x)
   const iz = Math.floor(z)
   const fx = x - ix
   const fz = z - iz
-  const ux = fx * fx * (3 - 2 * fx)
-  const uz = fz * fz * (3 - 2 * fz)
+  const ux = fx * fx * fx * (fx * (fx * 6 - 15) + 10)
+  const uz = fz * fz * fz * (fz * (fz * 6 - 15) + 10)
 
   const a = hash2(ix, iz)
   const b = hash2(ix + 1, iz)
@@ -50,12 +50,12 @@ function valueNoise2D(x: number, z: number): number {
 
 function fbm(x: number, z: number): number {
   let value = 0
-  let amp = 0.52
+  let amp = 0.54
   let freq = 1.0
   for (let i = 0; i < 5; i++) {
     value += amp * valueNoise2D(x * freq, z * freq)
-    freq *= 2.03
-    amp *= 0.48
+    freq *= 2.02
+    amp *= 0.46
   }
   return value
 }
@@ -66,24 +66,30 @@ function smoothstepJS(edge0: number, edge1: number, x: number): number {
 }
 
 /**
- * Create a UE5 M_WorldGridMaterial-inspired TSL checkerboard PBR material using
- * Inigo Quilez's analytical box-filtered checkerboard (fwidth) and screen-space
- * derivative filtered grid lines for moire-free rendering at all grazing angles.
+ * Create a UE5 M_WorldGridMaterial-inspired TSL checkerboard PBR material:
+ * warm sand-taupe alternating tiles, crisp dark grout lines, subtle gloss contrast,
+ * and Inigo Quilez fwidth analytical box filtering so distant mountains smoothly
+ * converge to solid stone-beige with zero visible grid or moire.
  */
-export function createWorldGridMaterial(tileSize = 2.0): MeshStandardNodeMaterial {
+export function createWorldGridMaterial(tileSize = 1.2): MeshStandardNodeMaterial {
   const p = positionWorld.xz.div(float(tileSize))
 
   // Screen-space pixel footprint in grid-cell units (handles both distance & grazing angle)
-  const w = max(fwidth(p), vec2(0.0005))
+  const w = max(fwidth(p).mul(1.35), vec2(0.0005))
 
-  // Inigo Quilez analytical box-filtered checkerboard:
-  // integrates exact cell average over [p - 0.5*w, p + 0.5*w], smoothly converging to 0.5 at horizon.
+  // Inigo Quilez analytical box-filtered checkerboard with ANISOTROPIC per-axis Nyquist suppression:
+  // preserves sharp radial perspective lines toward the vanishing point (like 16x Anisotropic Filtering)
+  // while cleanly eliminating moire along the foreshortened depth axis.
   const a = p.sub(w.mul(0.5))
   const b = p.add(w.mul(0.5))
   const triA = abs(fract(a.mul(0.5)).sub(0.5))
   const triB = abs(fract(b.mul(0.5)).sub(0.5))
   const integral = triA.sub(triB).mul(2.0).div(w)
-  const checker = clamp(float(0.5).sub(integral.x.mul(integral.y).mul(0.5)), float(0.0), float(1.0))
+  const fadeX = float(1.0).sub(smoothstep(float(0.35), float(1.15), w.x))
+  const fadeY = float(1.0).sub(smoothstep(float(0.35), float(1.15), w.y))
+  const ix = integral.x.mul(fadeX)
+  const iy = integral.y.mul(fadeY)
+  const checker = clamp(float(0.5).sub(ix.mul(iy).mul(0.5)), float(0.0), float(1.0))
 
   // Analytical fwidth-filtered grout lines (per-axis scalar for strict TSL typing)
   const computeFilteredAxis = (axisCoord: typeof p.x, lineWidth: number) => {
@@ -104,29 +110,34 @@ export function createWorldGridMaterial(tileSize = 2.0): MeshStandardNodeMateria
     return clamp(gx.add(gy).sub(gx.mul(gy)), float(0.0), float(1.0))
   }
 
-  const minorLine = computeFilteredGrid(p, 0.014)
-  const majorLine = computeFilteredGrid(p.div(5.0), 0.006)
+  // Subtle fade of checkerboard on high mountain slopes so distant hills read as clean sculpted clay
+  const mountainBlend = smoothstep(float(4.0), float(28.0), abs(positionWorld.y))
+  const minorLine = computeFilteredGrid(p, 0.012).mul(float(1.0).sub(mountainBlend.mul(0.85)))
+  const majorLine = computeFilteredGrid(p.div(5.0), 0.005).mul(float(1.0).sub(mountainBlend.mul(0.85)))
 
   const colorNode = Fn(() => {
-    const lightTile = vec3(0.46, 0.445, 0.42)
-    const darkTile = vec3(0.36, 0.348, 0.328)
-    const lineColor = vec3(0.21, 0.205, 0.198)
+    // UE5 M_WorldGridMaterial warm latte / light-coffee linear albedo
+    const lightTile = vec3(0.46, 0.36, 0.25)
+    const darkTile = vec3(0.32, 0.245, 0.17)
+    const mountainAvg = vec3(0.39, 0.30, 0.21)
+    const lineColor = vec3(0.11, 0.095, 0.08)
 
-    const baseColor = mix(darkTile, lightTile, checker)
-    const lineMask = clamp(max(minorLine.mul(0.6), majorLine.mul(0.9)), float(0.0), float(1.0))
+    const checkerColor = mix(darkTile, lightTile, checker)
+    const baseColor = mix(checkerColor, mountainAvg, mountainBlend.mul(0.8))
+    const lineMask = clamp(max(minorLine.mul(0.78), majorLine.mul(0.85)), float(0.0), float(1.0))
     return mix(baseColor, lineColor, lineMask)
   })
 
   const roughnessNode = Fn(() => {
-    // Filtered tile roughness contrast (also moire-free at grazing angles!)
-    const baseRough = mix(float(0.44), float(0.32), checker)
-    const slopeRough = smoothstep(float(1.5), float(14.0), abs(positionWorld.y)).mul(0.38)
+    // Smooth UE5-like floor sheen on flat plaza, matte sculpted clay on surrounding hills
+    const baseRough = mix(float(0.38), float(0.27), checker)
+    const slopeRough = mountainBlend.mul(0.48)
     const lineRough = minorLine.mul(0.35)
-    return clamp(baseRough.add(slopeRough).add(lineRough), float(0.22), float(0.92))
+    return clamp(baseRough.add(slopeRough).add(lineRough), float(0.22), float(0.9))
   })
 
   const material = new MeshStandardNodeMaterial({
-    metalness: 0.04,
+    metalness: 0.03,
   })
   material.colorNode = colorNode()
   material.roughnessNode = roughnessNode()
@@ -135,43 +146,38 @@ export function createWorldGridMaterial(tileSize = 2.0): MeshStandardNodeMateria
 }
 
 /**
- * Create a UE5 Open-World-template-style basin terrain mesh:
- * flat central plaza surrounded by smooth rolling hills that taper cleanly at the outer rim.
+ * Create a UE5 Open-World-template-style square-cropped basin terrain:
+ * wide flat central plaza surrounded by smooth rolling hills cropped cleanly
+ * across the mountain ring (no outer drop-off back to zero).
  */
 export function createUETemplateTerrain(options: UETemplateTerrainOptions = {}): Mesh {
-  const size = options.size ?? 720
-  const segments = options.segments ?? 220
-  const maxHeight = options.maxHeight ?? 54
-  const tileSize = options.tileSize ?? 2.0
+  const size = options.size ?? 1600
+  const segments = options.segments ?? 280
+  const maxHeight = options.maxHeight ?? 125
+  const tileSize = options.tileSize ?? 1.2
 
   const geometry = new PlaneGeometry(size, size, segments, segments)
   geometry.rotateX(-Math.PI / 2)
 
   const pos = geometry.attributes.position as BufferAttribute
-  const half = size * 0.5
-  const flatRadius = size * 0.145
-  const rimPeakStart = size * 0.27
-  const outerFadeStart = size * 0.41
-  const outerFadeEnd = size * 0.495
+  const flatRadius = size * 0.225 // ~360m flat central basin radius
+  const rimFullRadius = size * 0.44 // ~704m full mountain ring
 
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i)
     const z = pos.getZ(i)
     const dist = Math.hypot(x, z)
-    const boxEdge = Math.max(Math.abs(x), Math.abs(z)) / half
 
-    // Flat central basin -> rising mountain ring -> soft outer island taper
-    const innerRise = smoothstepJS(flatRadius, rimPeakStart, dist)
-    const outerDrop = 1.0 - smoothstepJS(outerFadeStart, outerFadeEnd, dist)
-    const squareClamp = 1.0 - smoothstepJS(0.86, 0.99, boxEdge)
-    const mask = innerRise * outerDrop * squareClamp
+    // Smooth radial rise from flat central basin; mountains extend cleanly to square edges
+    const radialMask = smoothstepJS(flatRadius, rimFullRadius, dist)
 
-    if (mask > 0.0001) {
-      const n1 = fbm(x * 0.0085 + 11.3, z * 0.0085 - 7.1)
-      const n2 = fbm(x * 0.022 - 4.7, z * 0.022 + 19.2)
-      // Smooth billow-like ridges characteristic of UE5's default Open World landscape
-      const ridge = 1.0 - Math.abs(n2 * 2.0 - 1.0)
-      const height = (0.28 + 0.72 * n1) * (0.55 + 0.45 * ridge * ridge) * maxHeight * mask
+    if (radialMask > 0.0001) {
+      // Smooth low-frequency rolling hills + soft medium undulations (no sharp abs spikes)
+      const broad = fbm(x * 0.0032 + 9.4, z * 0.0032 - 5.2)
+      const detail = fbm(x * 0.0085 - 3.1, z * 0.0085 + 14.7)
+      const blended = 0.72 * broad + 0.28 * detail
+      // Gentle rolling profile matching UE5's default Open World landscape
+      const height = Math.pow(Math.max(0, blended), 1.35) * maxHeight * radialMask
       pos.setY(i, height)
     } else {
       pos.setY(i, 0)

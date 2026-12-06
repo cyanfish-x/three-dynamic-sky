@@ -51,14 +51,14 @@ async function init(): Promise<void> {
   })
   scene.add(sky)
 
-  // SkyLightRig now uses WebGPU 4-cascade CSMShadowNode automatically for crisp near & far shadows
+  // SkyLightRig uses WebGPU 4-cascade CSMShadowNode sized for the 1600m UE5 basin
   if (sky.lightRig) {
-    sky.lightRig.setLightDistance(420)
+    sky.lightRig.setLightDistance(700)
     sky.setTimeOfDay(sky.getState().timeOfDay)
   }
 
-  // UE5-style basin terrain with TSL WorldGrid checkerboard material
-  const terrain = createUETemplateTerrain({ size: 720, segments: 220, maxHeight: 54, tileSize: 2.0 })
+  // UE5-style square-cropped Open World basin terrain with TSL WorldGrid material
+  const terrain = createUETemplateTerrain({ size: 1600, segments: 280, maxHeight: 125, tileSize: 1.2 })
   scene.add(terrain)
 
   // 3-sphere PBR calibration lineup floating cleanly above the flat basin plaza
