@@ -1,0 +1,88 @@
+import type { SkyPreset, SkyPresetName } from '../types/sky.js'
+
+export const SKY_PRESETS: Readonly<Record<SkyPresetName, SkyPreset>> = Object.freeze({
+  dawn: {
+    name: 'dawn',
+    label: '破晓',
+    timeOfDay: 5.55,
+    atmosphere: {
+      turbidity: 1.8,
+      rayleigh: 1.05,
+      mieCoefficient: 0.0045,
+      mieDirectionalG: 0.82,
+      ozone: 1.15,
+      exposure: 1.1,
+      starIntensity: 0.45,
+    },
+  },
+  noon: {
+    name: 'noon',
+    label: '晴午',
+    timeOfDay: 12.25,
+    atmosphere: {
+      turbidity: 1.2,
+      rayleigh: 1.0,
+      mieCoefficient: 0.0035,
+      mieDirectionalG: 0.78,
+      ozone: 1.0,
+      exposure: 1.0,
+      starIntensity: 0.0,
+    },
+  },
+  goldenHour: {
+    name: 'goldenHour',
+    label: '黄金时刻',
+    timeOfDay: 18.2,
+    atmosphere: {
+      turbidity: 2.5,
+      rayleigh: 1.15,
+      mieCoefficient: 0.006,
+      mieDirectionalG: 0.85,
+      ozone: 1.25,
+      exposure: 1.15,
+      starIntensity: 0.2,
+    },
+  },
+  twilight: {
+    name: 'twilight',
+    label: '蓝调暮色',
+    timeOfDay: 19.05,
+    atmosphere: {
+      turbidity: 1.6,
+      rayleigh: 1.1,
+      mieCoefficient: 0.004,
+      mieDirectionalG: 0.8,
+      ozone: 1.5,
+      exposure: 1.35,
+      starIntensity: 0.75,
+    },
+  },
+  night: {
+    name: 'night',
+    label: '星夜',
+    timeOfDay: 22.5,
+    atmosphere: {
+      turbidity: 1.0,
+      rayleigh: 1.0,
+      mieCoefficient: 0.0025,
+      mieDirectionalG: 0.76,
+      ozone: 1.0,
+      exposure: 1.0,
+      starIntensity: 1.0,
+    },
+  },
+  hazy: {
+    name: 'hazy',
+    label: '薄雾阴晴',
+    timeOfDay: 9.5,
+    atmosphere: {
+      turbidity: 5.5,
+      rayleigh: 1.0,
+      mieCoefficient: 0.011,
+      mieDirectionalG: 0.74,
+      ozone: 0.9,
+      exposure: 0.96,
+      starIntensity: 0.0,
+    },
+  },
+})

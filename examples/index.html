@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>three-dynamic-sky · Examples</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      background: radial-gradient(circle at 20% 10%, #242b47 0%, #121522 55%, #0c0e18 100%);
+      color: rgba(248, 246, 240, 0.94);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      padding: 56px 28px;
+    }
+    .container { max-width: 960px; margin: 0 auto; }
+    header { margin-bottom: 40px; }
+    h1 {
+      font-family: 'Noto Serif SC', Georgia, serif;
+      font-weight: 400;
+      font-size: 2rem;
+      letter-spacing: 0.14em;
+    }
+    .sub {
+      margin-top: 8px;
+      font-size: 0.85rem;
+      letter-spacing: 0.2em;
+      color: rgba(215, 220, 238, 0.62);
+      text-transform: uppercase;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 20px;
+    }
+    .card {
+      display: block;
+      text-decoration: none;
+      color: inherit;
+      padding: 22px;
+      border-radius: 18px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(20, 23, 36, 0.56);
+      backdrop-filter: blur(20px);
+      transition: transform 0.22s ease, border-color 0.22s ease, background 0.22s ease;
+    }
+    .card:hover {
+      transform: translateY(-3px);
+      border-color: rgba(250, 240, 212, 0.42);
+      background: rgba(28, 32, 50, 0.72);
+    }
+    .tag {
+      display: inline-block;
+      font-size: 0.68rem;
+      letter-spacing: 0.14em;
+      color: #faf0d4;
+      background: rgba(250, 240, 212, 0.14);
+      border: 1px solid rgba(250, 240, 212, 0.35);
+      border-radius: 999px;
+      padding: 3px 10px;
+      margin-bottom: 12px;
+    }
+    .card h2 { font-size: 1.05rem; font-weight: 500; margin-bottom: 8px; }
+    .card p { font-size: 0.82rem; line-height: 1.6; color: rgba(215, 220, 238, 0.7); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>three-dynamic-sky</h1>
+      <p class="sub">WebGPU + TSL Dynamic Sky Examples</p>
+    </header>
+    <div class="grid">
+      <a class="card" href="./demos/01-minimal-sky/index.html">
+        <span class="tag">PHASE 1 · CORE</span>
+        <h2>01 · Minimal Dynamic Sky</h2>
+        <p>Hillaire (2020) 实时物理大气天空穹顶、天文太阳轨道、自动场景光照联动与磨砂玻璃控制面板。</p>
+      </a>
+      <a class="card" href="./demos/02-atmosphere-lut/index.html">
+        <span class="tag">PHASE 1 · DEBUGGER</span>
+        <h2>02 · Hillaire LUT Debugger</h2>
+        <p>实时可视化 Transmittance / Multi-Scattering / Sky-View 三张物理大气 LUT，支持 0–80km 高空海拔调节。</p>
+      </a>
+    </div>
+  </div>
+</body>
+</html>

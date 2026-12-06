@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Hillaire LUT Debugger · three-dynamic-sky</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #161824;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    canvas { display: block; width: 100%; height: 100%; outline: none; }
+    .lut-labels {
+      position: fixed;
+      left: 24px;
+      bottom: 24px;
+      z-index: 15;
+      display: flex;
+      gap: 14px;
+      pointer-events: none;
+    }
+    .lut-frame {
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(16, 19, 30, 0.12);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+      overflow: hidden;
+    }
+    .lut-caption {
+      padding: 4px 8px;
+      font-size: 0.68rem;
+      letter-spacing: 0.06em;
+      color: rgba(250, 240, 212, 0.92);
+      background: rgba(14, 17, 28, 0.72);
+      backdrop-filter: blur(8px);
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div class="lut-labels" id="lut-labels"></div>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,174 @@
+import type { RenderTarget, Texture } from 'three'
+import type { WebGPURenderer } from 'three/webgpu'
+import {
+  Fn,
+  Loop,
+  clamp,
+  cos,
+  dot,
+  float,
+  length,
+  max,
+  normalize,
+  screenUV,
+  select,
+  sin,
+  texture,
+  vec2,
+  vec3,
+} from 'three/tsl'
+import {
+  type AtmosphereUniforms,
+  PI,
+  expVec3,
+  miePhase,
+  raySphereIntersectExit,
+  raySphereIntersectNearest,
+  rayleighPhase,
+  sampleMediumAtAltitude,
+  skyViewVToLat,
+  transmittanceParamsToUv,
+} from '../shaders/atmosphere/atmosphereCommon.js'
+import { FullscreenPass, createLUTRenderTarget } from '../utils/FullscreenPass.js'
+
+const SKY_VIEW_WIDTH = 192
+const SKY_VIEW_HEIGHT = 108
+const RAY_STEPS = 32
+const SOLAR_ILLUMINANCE = 6.5
+
+/**
+ * Hillaire (2020) LUT #3: Sky-View LUT (192x108).
+ * Integrates single + multi-scattering for the entire sky hemisphere from the
+ * current camera altitude, using non-linear latitude parameterization around the horizon.
+ */
+export class SkyViewLUTPass {
+  readonly target: RenderTarget
+  private readonly pass: FullscreenPass
+
+  constructor(
+    u: AtmosphereUniforms,
+    transmittanceTexture: Texture,
+    multiScatteringTexture: Texture,
+  ) {
+    this.target = createLUTRenderTarget({
+      width: SKY_VIEW_WIDTH,
+      height: SKY_VIEW_HEIGHT,
+    })
+
+    const skyViewNode = Fn(() => {
+      const coord = screenUV
+      const azimuth = coord.x.mul(2.0 * PI).sub(PI)
+      const latitude = skyViewVToLat(coord.y)
+
+      const cosLat = cos(latitude)
+      const viewDir = vec3(
+        cosLat.mul(sin(azimuth)),
+        sin(latitude),
+        cosLat.mul(cos(azimuth)).negate(),
+      )
+
+      const sunDir = normalize(u.sunDirection)
+      const origin = vec3(0.0, u.planetRadius.add(u.cameraAltitude), 0.0)
+
+      const groundHit = raySphereIntersectNearest(origin, viewDir, u.planetRadius)
+      const atmoExit = raySphereIntersectExit(origin, viewDir, u.atmosphereTopRadius)
+      const hitGround = groundHit.greaterThanEqual(0.0)
+      const tMax = select(hitGround, groundHit, atmoExit)
+
+      const cosTheta = dot(viewDir, sunDir)
+      const phaseR = rayleighPhase(cosTheta)
+      const phaseM = miePhase(cosTheta, u.mieG)
+
+      const throughput = vec3(1.0).toVar()
+      const luminance = vec3(0.0).toVar()
+      const atmosphereThickness = u.atmosphereTopRadius.sub(u.planetRadius)
+
+      // Hillaire (2020) quadratic step distribution: concentrates samples near camera
+      // where Mie aerosol density (H_m = 1.2 km) varies rapidly, preventing horizon blow-out.
+      Loop(RAY_STEPS, ({ i }) => {
+        const s0 = float(i).div(float(RAY_STEPS))
+        const s1 = float(i).add(1.0).div(float(RAY_STEPS))
+        const t0 = s0.mul(s0).mul(tMax)
+        const t1 = s1.mul(s1).mul(tMax)
+        const dt = max(t1.sub(t0), float(1e-4))
+        const t = t0.add(t1).mul(0.5)
+
+        const pos = origin.add(viewDir.mul(t))
+        const sampleR = length(pos)
+        const sampleAlt = sampleR.sub(u.planetRadius)
+        const medium = sampleMediumAtAltitude(sampleAlt, u)
+
+        const up = pos.div(sampleR)
+        const sampleCosSun = dot(up, sunDir)
+
+        const transUv = transmittanceParamsToUv(sampleR, sampleCosSun, u.planetRadius, u.atmosphereTopRadius)
+        const sunTrans = texture(transmittanceTexture, transUv).rgb
+
+        // Earth shadow check
+        const sunHitGround = raySphereIntersectNearest(pos, sunDir, u.planetRadius)
+        const visibility = select(sunHitGround.greaterThanEqual(0.0), float(0.0), float(1.0))
+
+        // Multi-scattering lookup
+        const msUv = vec2(
+          clamp(sampleCosSun.mul(0.5).add(0.5), float(0.0), float(1.0)),
+          clamp(sampleAlt.div(atmosphereThickness), float(0.0), float(1.0)),
+        )
+        const multiScatter = texture(multiScatteringTexture, msUv).rgb
+
+        const singleScatter = medium.rayleighScattering
+          .mul(phaseR)
+          .add(medium.mieScattering.mul(phaseM))
+          .mul(sunTrans)
+          .mul(visibility)
+
+        const totalScat = medium.rayleighScattering.add(medium.mieScattering)
+        const msContribution = multiScatter.mul(totalScat)
+
+        const sampleTrans = expVec3(medium.extinction.negate().mul(dt))
+        const safeExt = max(medium.extinction, vec3(1e-6))
+        const stepInt = vec3(1.0).sub(sampleTrans).div(safeExt)
+
+        luminance.addAssign(throughput.mul(singleScatter.add(msContribution)).mul(stepInt))
+        throughput.mulAssign(sampleTrans)
+      })
+
+      // UE5-style virtual planet surface bounce when view ray intersects the ground sphere
+      const hitPos = origin.add(viewDir.mul(tMax))
+      const hitNormal = hitPos.div(max(length(hitPos), float(1e-4)))
+      const groundCosSun = dot(hitNormal, sunDir)
+      const nDotL = max(groundCosSun, float(0.0))
+      const groundTransUv = transmittanceParamsToUv(
+        u.planetRadius,
+        clamp(groundCosSun, float(-1.0), float(1.0)),
+        u.planetRadius,
+        u.atmosphereTopRadius,
+      )
+      const groundSunTrans = texture(transmittanceTexture, groundTransUv).rgb
+      const groundMsUv = vec2(clamp(groundCosSun.mul(0.5).add(0.5), float(0.0), float(1.0)), float(0.0))
+      const groundMs = texture(multiScatteringTexture, groundMsUv).rgb
+
+      // Combine direct sunlight + multi-scattered sky irradiance reflected by groundAlbedo
+      const groundDirect = groundSunTrans.mul(nDotL).div(PI)
+      const groundIndirect = groundMs.mul(1.8)
+      const groundRadiance = throughput.mul(u.groundAlbedo).mul(groundDirect.add(groundIndirect))
+      luminance.addAssign(select(hitGround, groundRadiance, vec3(0.0)))
+
+      return luminance.mul(SOLAR_ILLUMINANCE)
+    })
+
+    this.pass = new FullscreenPass(skyViewNode())
+  }
+
+  get texture(): Texture {
+    return this.target.texture
+  }
+
+  render(renderer: WebGPURenderer): void {
+    this.pass.render(renderer, this.target)
+  }
+
+  dispose(): void {
+    this.pass.dispose()
+    this.target.dispose()
+  }
+}

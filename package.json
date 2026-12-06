@@ -1,0 +1,64 @@
+{
+  "name": "three-dynamic-sky",
+  "version": "0.1.0",
+  "description": "An open-source WebGPU + TSL dynamic sky, atmosphere, volumetric clouds, and weather system for Three.js.",
+  "type": "module",
+  "license": "MIT",
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cyanfish-x/three-dynamic-sky.git"
+  },
+  "keywords": [
+    "threejs",
+    "webgpu",
+    "tsl",
+    "sky",
+    "atmosphere",
+    "volumetric-clouds",
+    "weather",
+    "graphics"
+  ],
+  "scripts": {
+    "dev": "vite --config examples/vite.config.ts --host 0.0.0.0 --port 5173",
+    "docs:dev": "vitepress dev docs --host 0.0.0.0 --port 5174",
+    "docs:build": "vitepress build docs",
+    "docs:preview": "vitepress preview docs --host 127.0.0.1 --port 4174 --strictPort",
+    "build": "vite build && tsc -p tsconfig.types.json && pnpm vitest run tests/contract/distApiSurface.test.ts",
+    "build:site": "vitepress build docs && vite build --config examples/vite.config.ts",
+    "preview": "vite preview --config examples/vite.config.ts --host 127.0.0.1 --port 4173 --strictPort",
+    "test": "vitest",
+    "test:run": "vitest run",
+    "type-check": "tsc --noEmit",
+    "release:check": "pnpm type-check && pnpm test:run && pnpm build && pnpm pack --dry-run",
+    "prepublishOnly": "pnpm type-check && pnpm build",
+    "clean": "rimraf dist dist-site"
+  },
+  "peerDependencies": {
+    "three": ">=0.180.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/three": "^0.184.1",
+    "rimraf": "^6.0.1",
+    "three": "^0.184.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.11",
+    "vitepress": "^1.6.4",
+    "vitest": "^2.1.9"
+  }
+}

@@ -1,0 +1,13 @@
+node_modules
+dist
+dist-site
+.artifacts
+docs/.vitepress/cache
+docs/.vitepress/dist
+actions/.env
+.env
+.env.local
+*.log
+*.tgz
+.DS_Store
+Thumbs.db
