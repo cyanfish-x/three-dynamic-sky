@@ -10,23 +10,15 @@ import { MeshStandardNodeMaterial, PostProcessing, WebGPURenderer } from 'three/
 import { pass } from 'three/tsl'
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { DynamicSky, SKY_PRESETS, type SkyPresetName } from 'three-dynamic-sky'
+import { DynamicSky, SKY_PRESETS } from 'three-dynamic-sky'
 import { GlassPanel, createHintBar, createTitleOverlay } from '../../shared/ui/index.js'
+import { attachRenderSettings, attachSkyControls } from '../../shared/debug/index.js'
 import { createUETemplateTerrain } from '../../shared/world/ueTemplateTerrain.js'
-
-function formatHours(hours: number): string {
-  const normalized = ((hours % 24) + 24) % 24
-  const h = Math.floor(normalized)
-  const m = Math.floor((normalized - h) * 60)
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
-}
 
 async function init(): Promise<void> {
   const container = document.getElementById('canvas-container')!
 
   const renderer = new WebGPURenderer({ antialias: true })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
-  renderer.setSize(window.innerWidth, window.innerHeight)
   renderer.toneMapping = ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.0
   renderer.shadowMap.enabled = true
@@ -51,10 +43,9 @@ async function init(): Promise<void> {
   })
   scene.add(sky)
 
-  // SkyLightRig uses WebGPU 4-cascade CSMShadowNode sized for the 1600m UE5 basin
   if (sky.lightRig) {
     sky.lightRig.setLightDistance(700)
-    sky.setTimeOfDay(sky.getState().timeOfDay)
+    sky.setTimeOfDay(sky.currentTimeOfDay)
   }
 
   // UE5-style square-cropped Open World basin terrain with TSL WorldGrid material
@@ -67,11 +58,7 @@ async function init(): Promise<void> {
 
   const matteSphere = new Mesh(
     sphereGeo,
-    new MeshStandardNodeMaterial({
-      color: 0xeae7e1,
-      roughness: 0.9,
-      metalness: 0.0,
-    }),
+    new MeshStandardNodeMaterial({ color: 0xeae7e1, roughness: 0.9, metalness: 0.0 }),
   )
   matteSphere.position.set(-3.8, sphereY, 0)
   matteSphere.castShadow = true
@@ -106,127 +93,30 @@ async function init(): Promise<void> {
   satinMetalSphere.receiveShadow = true
   scene.add(satinMetalSphere)
 
-  // WebGPU + TSL HDR Bloom post-processing (UE5-like solar veiling glare & ground specular glow)
+  // WebGPU + TSL HDR Bloom post-processing (calibrated to restrained UE5-like glare)
   const postProcessing = new PostProcessing(renderer)
   const scenePass = pass(scene, camera)
   const scenePassColor = scenePass.getTextureNode('output')
-  const bloomPass = bloom(scenePassColor, 0.28, 0.55, 1.0)
+  const bloomPass = bloom(scenePassColor, 0.09, 0.45, 1.4)
   postProcessing.outputNode = scenePassColor.add(bloomPass)
   let bloomEnabled = true
 
-  // Custom twilight glassmorphism UI
+  // Shared twilight glassmorphism UI + debug folders
   createTitleOverlay({
     title: ['破晓', '动态天空'],
     subtitle: 'THREE-DYNAMIC-SKY · WEBGPU + TSL',
   })
-  createHintBar('拖拽旋转视角 · 滚轮缩放 · 右上角切换时段与大气参数')
+  createHintBar('拖拽旋转视角 · 滚轮缩放 · 右上角调节天空、画质、相机与线框')
 
-  const panel = new GlassPanel({ title: '天空调节' })
+  const panel = new GlassPanel({ title: '场景调试' })
 
-  let autoCycle = false
-  const presetItems: { value: SkyPresetName; label: string }[] = [
-    { value: 'dawn', label: '破晓' },
-    { value: 'noon', label: '晴午' },
-    { value: 'goldenHour', label: '黄金时刻' },
-    { value: 'twilight', label: '蓝调暮色' },
-    { value: 'night', label: '星夜' },
-    { value: 'hazy', label: '薄雾阴晴' },
-  ]
-
-  let timeSlider!: ReturnType<GlassPanel['addSlider']>
-  let turbiditySlider!: ReturnType<GlassPanel['addSlider']>
-  let rayleighSlider!: ReturnType<GlassPanel['addSlider']>
-  let ozoneSlider!: ReturnType<GlassPanel['addSlider']>
-  let exposureSlider!: ReturnType<GlassPanel['addSlider']>
-
-  panel.addPresets('时段预设', presetItems, 'dawn', (presetName) => {
-    sky.applyPreset(presetName)
-    const state = sky.getState()
-    timeSlider.setValue(state.timeOfDay)
-    turbiditySlider.setValue(state.atmosphere.turbidity)
-    rayleighSlider.setValue(state.atmosphere.rayleigh)
-    ozoneSlider.setValue(state.atmosphere.ozone)
-    exposureSlider.setValue(state.atmosphere.exposure)
+  const skyControls = attachSkyControls(panel, sky, {
+    initialPreset: 'dawn',
+    maxAltitudeKm: 45,
   })
 
-  panel.addDivider()
-
-  timeSlider = panel.addSlider({
-    label: '当地时间',
-    min: 0,
-    max: 24,
-    step: 0.05,
-    value: sky.getState().timeOfDay,
-    format: formatHours,
-    onChange: (v) => sky.setTimeOfDay(v),
-  })
-
-  turbiditySlider = panel.addSlider({
-    label: '大气浊度',
-    min: 0.4,
-    max: 8.0,
-    step: 0.05,
-    value: sky.getState().atmosphere.turbidity,
-    format: (v) => v.toFixed(2),
-    onChange: (v) => sky.setAtmosphere({ turbidity: v }),
-  })
-
-  rayleighSlider = panel.addSlider({
-    label: '瑞利散射',
-    min: 0.3,
-    max: 3.0,
-    step: 0.05,
-    value: sky.getState().atmosphere.rayleigh,
-    format: (v) => v.toFixed(2),
-    onChange: (v) => sky.setAtmosphere({ rayleigh: v }),
-  })
-
-  ozoneSlider = panel.addSlider({
-    label: '臭氧吸收',
-    min: 0.0,
-    max: 3.0,
-    step: 0.05,
-    value: sky.getState().atmosphere.ozone,
-    format: (v) => v.toFixed(2),
-    onChange: (v) => sky.setAtmosphere({ ozone: v }),
-  })
-
-  exposureSlider = panel.addSlider({
-    label: '天空曝光',
-    min: 0.4,
-    max: 2.2,
-    step: 0.02,
-    value: sky.getState().atmosphere.exposure,
-    format: (v) => v.toFixed(2),
-    onChange: (v) => sky.setAtmosphere({ exposure: v }),
-  })
-
-  panel.addSlider({
-    label: '观察海拔',
-    min: 0.05,
-    max: 45,
-    step: 0.05,
-    value: sky.getState().atmosphere.cameraAltitudeKm,
-    format: (v) => `${v.toFixed(2)} km`,
-    onChange: (v) => sky.setCameraAltitude(v),
-  })
-
-  panel.addDivider()
-
-  panel.addToggle({
-    title: '昼夜时间流逝',
-    description: '平滑演示 24 小时太阳与光照变化',
-    active: autoCycle,
-    activeLabel: '流逝中',
-    inactiveLabel: '已暂停',
-    onChange: (active) => {
-      autoCycle = active
-    },
-  })
-
-  panel.addDivider()
-
-  panel.addToggle({
+  const postFolder = panel.addFolder('后处理', { collapsed: true })
+  postFolder.addToggle({
     title: 'HDR 镜头泛光 (Bloom)',
     description: '模拟真实太阳眩光与地面高光辉光',
     active: bloomEnabled,
@@ -236,48 +126,47 @@ async function init(): Promise<void> {
       bloomEnabled = active
     },
   })
-
-  panel.addSlider({
+  postFolder.addSlider({
     label: '泛光强度',
     min: 0.0,
-    max: 1.2,
-    step: 0.02,
+    max: 0.6,
+    step: 0.01,
     value: bloomPass.strength.value,
     format: (v) => v.toFixed(2),
     onChange: (v) => {
       bloomPass.strength.value = v
     },
   })
+  postFolder.addSlider({
+    label: '泛光阈值',
+    min: 0.5,
+    max: 3.0,
+    step: 0.05,
+    value: bloomPass.threshold.value,
+    format: (v) => v.toFixed(2),
+    onChange: (v) => {
+      bloomPass.threshold.value = v
+    },
+  })
 
-  panel.addDivider()
-
-  const backendName = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend
-    ? 'WebGPU'
-    : 'WebGL2 Fallback'
-  panel.addReadout('渲染后端', backendName)
-  const elevReadout = panel.addReadout('太阳高度角', '0.0°')
-
-  window.addEventListener('resize', () => {
-    camera.aspect = window.innerWidth / window.innerHeight
-    camera.updateProjectionMatrix()
-    sky.lightRig?.updateShadowFrustums()
-    renderer.setSize(window.innerWidth, window.innerHeight)
+  const renderSettings = attachRenderSettings(panel, {
+    renderer,
+    scene,
+    camera,
+    controls,
+    sky,
+    collapsed: true,
   })
 
   const clock = new Clock()
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.1)
-    if (autoCycle) {
-      sky.advanceTime(dt * 0.45)
-      timeSlider.setValue(sky.currentTimeOfDay)
-    }
+    skyControls.tick(dt)
+    renderSettings.tick(dt)
 
     controls.update()
     sky.followCamera(camera.position)
     sky.update(renderer, scene)
-
-    const elevDeg = (sky.solarElevation * 180) / Math.PI
-    elevReadout.setValue(`${elevDeg.toFixed(1)}°`)
 
     if (bloomEnabled) {
       postProcessing.render()

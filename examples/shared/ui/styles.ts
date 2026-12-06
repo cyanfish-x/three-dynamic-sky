@@ -120,7 +120,10 @@ const CSS_TEXT = `
   max-width: calc(100vw - 40px);
   max-height: calc(100vh - 96px);
   overflow-y: auto;
-  padding: 18px 18px 16px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+  padding: 16px 14px 14px;
   border-radius: 18px;
   border: 1px solid var(--tgui-border);
   background: var(--tgui-bg-panel);
@@ -129,6 +132,28 @@ const CSS_TEXT = `
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.35);
   transition: opacity 0.28s ease, transform 0.28s ease, visibility 0.28s ease;
   transform-origin: top right;
+}
+
+.tgui-panel::-webkit-scrollbar {
+  width: 5px;
+}
+
+.tgui-panel::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 10px 0;
+}
+
+.tgui-panel::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+}
+
+.tgui-panel::-webkit-scrollbar-thumb:hover {
+  background: rgba(250, 240, 212, 0.38);
+}
+
+.tgui-panel::-webkit-scrollbar-button {
+  display: none;
 }
 
 .tgui-panel.hidden {
@@ -306,6 +331,70 @@ const CSS_TEXT = `
 .tgui-readout-val {
   color: rgba(250, 240, 212, 0.88);
   font-variant-numeric: tabular-nums;
+}
+
+.tgui-folder {
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.025);
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+
+.tgui-folder:last-child {
+  margin-bottom: 0;
+}
+
+.tgui-folder-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 11px;
+  border: none;
+  background: transparent;
+  color: var(--tgui-text-primary);
+  font-family: inherit;
+  font-size: 0.76rem;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.tgui-folder-header:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.tgui-folder-chevron {
+  width: 13px;
+  height: 13px;
+  stroke: var(--tgui-text-muted);
+  transition: transform 0.22s ease;
+}
+
+.tgui-folder.collapsed .tgui-folder-chevron {
+  transform: rotate(-90deg);
+}
+
+.tgui-folder-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+}
+
+.tgui-folder.collapsed .tgui-folder-collapse {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.tgui-folder-body {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.tgui-folder-content {
+  padding: 4px 11px 12px;
 }
 
 .tgui-hint-bar {

@@ -10,15 +10,9 @@ import {
 import { MeshBasicNodeMaterial, WebGPURenderer } from 'three/webgpu'
 import { float, texture, uv, vec2 } from 'three/tsl'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { DynamicSky, SKY_PRESETS, type SkyPresetName } from 'three-dynamic-sky'
+import { DynamicSky, SKY_PRESETS } from 'three-dynamic-sky'
 import { GlassPanel, createHintBar, createTitleOverlay } from '../../shared/ui/index.js'
-
-function formatHours(hours: number): string {
-  const normalized = ((hours % 24) + 24) % 24
-  const h = Math.floor(normalized)
-  const m = Math.floor((normalized - h) * 60)
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
-}
+import { attachRenderSettings, attachSkyControls } from '../../shared/debug/index.js'
 
 interface LutPreviewSpec {
   label: string
@@ -32,8 +26,6 @@ async function init(): Promise<void> {
   const labelsEl = document.getElementById('lut-labels')!
 
   const renderer = new WebGPURenderer({ antialias: true })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
-  renderer.setSize(window.innerWidth, window.innerHeight)
   renderer.toneMapping = ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.0
   container.appendChild(renderer.domElement)
@@ -110,132 +102,39 @@ async function init(): Promise<void> {
   }
   layoutHud()
 
-  // Custom twilight glassmorphism UI
   createTitleOverlay({
     title: ['物理大气', 'LUT 调试台'],
     subtitle: 'HILLAIRE (2020) · 3 REAL-TIME LUTS',
   })
   createHintBar('左下角实时显示 3 张 GPU LUT 纹理 · 拖动参数观察物理响应')
 
-  const panel = new GlassPanel({ title: 'LUT 参数' })
-  let autoCycle = false
+  const panel = new GlassPanel({ title: 'LUT 调试' })
 
-  const presetItems: { value: SkyPresetName; label: string }[] = [
-    { value: 'dawn', label: '破晓' },
-    { value: 'noon', label: '晴午' },
-    { value: 'goldenHour', label: '黄金时刻' },
-    { value: 'twilight', label: '蓝调暮色' },
-    { value: 'night', label: '星夜' },
-    { value: 'hazy', label: '薄雾阴晴' },
-  ]
-
-  let timeSlider!: ReturnType<GlassPanel['addSlider']>
-  let turbiditySlider!: ReturnType<GlassPanel['addSlider']>
-  let rayleighSlider!: ReturnType<GlassPanel['addSlider']>
-  let ozoneSlider!: ReturnType<GlassPanel['addSlider']>
-
-  panel.addPresets('时段预设', presetItems, 'goldenHour', (presetName) => {
-    sky.applyPreset(presetName)
-    const state = sky.getState()
-    timeSlider.setValue(state.timeOfDay)
-    turbiditySlider.setValue(state.atmosphere.turbidity)
-    rayleighSlider.setValue(state.atmosphere.rayleigh)
-    ozoneSlider.setValue(state.atmosphere.ozone)
+  const skyControls = attachSkyControls(panel, sky, {
+    title: 'LUT 参数',
+    initialPreset: 'goldenHour',
+    maxAltitudeKm: 80,
   })
 
-  panel.addDivider()
-
-  timeSlider = panel.addSlider({
-    label: '当地时间',
-    min: 0,
-    max: 24,
-    step: 0.05,
-    value: sky.getState().timeOfDay,
-    format: formatHours,
-    onChange: (v) => sky.setTimeOfDay(v),
-  })
-
-  turbiditySlider = panel.addSlider({
-    label: '米氏浊度',
-    min: 0.4,
-    max: 8.0,
-    step: 0.05,
-    value: sky.getState().atmosphere.turbidity,
-    format: (v) => v.toFixed(2),
-    onChange: (v) => sky.setAtmosphere({ turbidity: v }),
-  })
-
-  rayleighSlider = panel.addSlider({
-    label: '瑞利散射',
-    min: 0.2,
-    max: 3.0,
-    step: 0.05,
-    value: sky.getState().atmosphere.rayleigh,
-    format: (v) => v.toFixed(2),
-    onChange: (v) => sky.setAtmosphere({ rayleigh: v }),
-  })
-
-  ozoneSlider = panel.addSlider({
-    label: '臭氧吸收',
-    min: 0.0,
-    max: 3.5,
-    step: 0.05,
-    value: sky.getState().atmosphere.ozone,
-    format: (v) => v.toFixed(2),
-    onChange: (v) => sky.setAtmosphere({ ozone: v }),
-  })
-
-  panel.addSlider({
-    label: '相机海拔',
-    min: 0.05,
-    max: 80.0,
-    step: 0.1,
-    value: sky.getState().atmosphere.cameraAltitudeKm,
-    format: (v) => `${v.toFixed(1)} km`,
-    onChange: (v) => sky.setCameraAltitude(v),
-  })
-
-  panel.addDivider()
-
-  panel.addToggle({
-    title: '昼夜时间流逝',
-    description: '观察 Sky-View LUT 随太阳高度实时演变',
-    active: autoCycle,
-    activeLabel: '流逝中',
-    inactiveLabel: '已暂停',
-    onChange: (active) => {
-      autoCycle = active
-    },
-  })
-
-  panel.addDivider()
-  const backendName = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend
-    ? 'WebGPU'
-    : 'WebGL2 Fallback'
-  panel.addReadout('渲染后端', backendName)
-  const elevReadout = panel.addReadout('太阳高度角', '0.0°')
-
-  window.addEventListener('resize', () => {
-    camera.aspect = window.innerWidth / window.innerHeight
-    camera.updateProjectionMatrix()
-    renderer.setSize(window.innerWidth, window.innerHeight)
-    layoutHud()
+  const renderSettings = attachRenderSettings(panel, {
+    renderer,
+    scene,
+    camera,
+    controls,
+    sky,
+    collapsed: true,
+    onResize: layoutHud,
   })
 
   const clock = new Clock()
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.1)
-    if (autoCycle) {
-      sky.advanceTime(dt * 0.45)
-      timeSlider.setValue(sky.currentTimeOfDay)
-    }
+    skyControls.tick(dt)
+    renderSettings.tick(dt)
 
     controls.update()
     sky.followCamera(camera.position)
     sky.update(renderer)
-
-    const elevDeg = (sky.solarElevation * 180) / Math.PI
-    elevReadout.setValue(`${elevDeg.toFixed(1)}°`)
 
     renderer.autoClear = true
     renderer.render(scene, camera)

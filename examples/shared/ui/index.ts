@@ -1,10 +1,14 @@
 export {
+  GlassFolder,
   GlassPanel,
+  GlassSection,
   createHintBar,
   createTitleOverlay,
 } from './GlassPanel.js'
 export type {
+  ActionRowOptions,
   Disposable,
+  FolderOptions,
   GlassPanelOptions,
   PresetGroupHandle,
   PresetItem,
