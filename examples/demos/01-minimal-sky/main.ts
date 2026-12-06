@@ -93,13 +93,15 @@ async function init(): Promise<void> {
   satinMetalSphere.receiveShadow = true
   scene.add(satinMetalSphere)
 
-  // WebGPU + TSL HDR Bloom post-processing (calibrated to restrained UE5-like glare)
+  // WebGPU + TSL Post-Processing: Aerial Perspective (LUT #4) + restrained UE5-like HDR Bloom
+  sky.setAtmosphere({ aerialPerspectiveScale: 2.5, aerialPerspectiveMaxDistanceKm: 12 })
   const postProcessing = new PostProcessing(renderer)
   const scenePass = pass(scene, camera)
-  const scenePassColor = scenePass.getTextureNode('output')
-  const bloomPass = bloom(scenePassColor, 0.09, 0.45, 1.4)
-  postProcessing.outputNode = scenePassColor.add(bloomPass)
+  const apHandle = sky.createAerialPerspectiveNode(scenePass)
+  const bloomPass = bloom(apHandle.outputNode, 0.09, 0.45, 1.4)
   let bloomEnabled = true
+  let apEnabled = true
+  postProcessing.outputNode = apHandle.outputNode.add(bloomPass)
 
   // Shared twilight glassmorphism UI + debug folders
   createTitleOverlay({
@@ -115,7 +117,29 @@ async function init(): Promise<void> {
     maxAltitudeKm: 45,
   })
 
-  const postFolder = panel.addFolder('后处理', { collapsed: true })
+  const postFolder = panel.addFolder('后处理与空气透视', { collapsed: true })
+  postFolder.addToggle({
+    title: '空气透视 (Aerial Perspective)',
+    description: 'Hillaire 第 4 张 32³ Froxel LUT',
+    active: apEnabled,
+    activeLabel: '开启',
+    inactiveLabel: '关闭',
+    onChange: (active) => {
+      apEnabled = active
+      apHandle.setEnabled(active)
+    },
+  })
+  postFolder.addSlider({
+    label: '空气透视倍率',
+    min: 0.2,
+    max: 8.0,
+    step: 0.1,
+    value: sky.getState().atmosphere.aerialPerspectiveScale,
+    format: (v) => `${v.toFixed(1)}×`,
+    onChange: (v) => sky.setAtmosphere({ aerialPerspectiveScale: v }),
+  })
+  postFolder.addDivider()
+  let lastBloomStrength = bloomPass.strength.value
   postFolder.addToggle({
     title: 'HDR 镜头泛光 (Bloom)',
     description: '模拟真实太阳眩光与地面高光辉光',
@@ -124,6 +148,7 @@ async function init(): Promise<void> {
     inactiveLabel: '关闭',
     onChange: (active) => {
       bloomEnabled = active
+      bloomPass.strength.value = active ? lastBloomStrength : 0
     },
   })
   postFolder.addSlider({
@@ -131,10 +156,11 @@ async function init(): Promise<void> {
     min: 0.0,
     max: 0.6,
     step: 0.01,
-    value: bloomPass.strength.value,
+    value: lastBloomStrength,
     format: (v) => v.toFixed(2),
     onChange: (v) => {
-      bloomPass.strength.value = v
+      lastBloomStrength = v
+      if (bloomEnabled) bloomPass.strength.value = v
     },
   })
   postFolder.addSlider({
@@ -166,13 +192,9 @@ async function init(): Promise<void> {
 
     controls.update()
     sky.followCamera(camera.position)
-    sky.update(renderer, scene)
+    sky.update(renderer, scene, apEnabled ? camera : undefined)
 
-    if (bloomEnabled) {
-      postProcessing.render()
-    } else {
-      renderer.render(scene, camera)
-    }
+    postProcessing.render()
   })
 }
 

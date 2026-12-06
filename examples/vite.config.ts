@@ -17,6 +17,7 @@ export default defineConfig({
         index: resolve(__dirname, 'index.html'),
         minimalSky: resolve(__dirname, 'demos/01-minimal-sky/index.html'),
         atmosphereLut: resolve(__dirname, 'demos/02-atmosphere-lut/index.html'),
+        aerialPerspective: resolve(__dirname, 'demos/03-aerial-perspective/index.html'),
       },
     },
   },

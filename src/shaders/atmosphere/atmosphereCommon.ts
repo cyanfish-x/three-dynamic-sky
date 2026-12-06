@@ -49,6 +49,8 @@ export function createAtmosphereUniforms(
     groundAlbedo: uniform(
       new Vector3(params.groundAlbedo[0], params.groundAlbedo[1], params.groundAlbedo[2]),
     ),
+    aerialPerspectiveScale: uniform(params.aerialPerspectiveScale),
+    aerialPerspectiveMaxDistanceKm: uniform(params.aerialPerspectiveMaxDistanceKm),
   }
 }
 
@@ -74,6 +76,8 @@ export function syncAtmosphereUniforms(
   u.exposure.value = params.exposure
   u.starIntensity.value = params.starIntensity
   u.groundAlbedo.value.set(params.groundAlbedo[0], params.groundAlbedo[1], params.groundAlbedo[2])
+  u.aerialPerspectiveScale.value = params.aerialPerspectiveScale
+  u.aerialPerspectiveMaxDistanceKm.value = params.aerialPerspectiveMaxDistanceKm
 }
 
 /**

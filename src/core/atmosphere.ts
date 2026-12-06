@@ -25,6 +25,8 @@ export const DEFAULT_ATMOSPHERE_PARAMS: Readonly<AtmosphereParams> = Object.free
   atmosphereHeightKm: 100,
   cameraAltitudeKm: 0.1,
   groundAlbedo: [0.22, 0.31, 0.44] as [number, number, number],
+  aerialPerspectiveScale: 1.0,
+  aerialPerspectiveMaxDistanceKm: 32.0,
 })
 
 const NIGHT_MOON_COLOR = new Color('#7ea2d6')

@@ -1,4 +1,5 @@
 import type { Vector3 } from 'three'
+import type { SkyLightRigOptions } from '../lighting/SkyLightRig.js'
 
 export interface SolarPosition {
   /** Solar elevation angle above the horizon in radians (-PI/2 to PI/2). */
@@ -32,6 +33,10 @@ export interface AtmosphereParams {
   cameraAltitudeKm: number
   /** Virtual planet ground surface albedo [r, g, b] in linear [0, 1] (UE5-style lower hemisphere). */
   groundAlbedo: [number, number, number]
+  /** Aerial perspective distance multiplier (1.0 = physical 1:1 km scale, >1 = stronger haze for compact scenes). */
+  aerialPerspectiveScale: number
+  /** Maximum distance covered by the 32-slice Aerial Perspective Froxel LUT in km. Defaults to 32. */
+  aerialPerspectiveMaxDistanceKm: number
 }
 
 export type SkyPresetName = 'dawn' | 'noon' | 'goldenHour' | 'twilight' | 'night' | 'hazy'
@@ -54,6 +59,8 @@ export interface DynamicSkyOptions {
   domeRadius?: number
   /** Enable built-in sun directional light & hemisphere light rig. Defaults to true. */
   enableLights?: boolean
+  /** Optional configuration forwarded to SkyLightRig (e.g. CSM maxFar / lightMargin for large worlds). */
+  lightRig?: SkyLightRigOptions
   /** Initial atmosphere parameters. */
   atmosphere?: Partial<AtmosphereParams>
 }

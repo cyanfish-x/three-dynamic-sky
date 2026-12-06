@@ -1,4 +1,4 @@
-import type { Texture, Vector3 } from 'three'
+import type { PerspectiveCamera, Texture, Vector3 } from 'three'
 import type { WebGPURenderer } from 'three/webgpu'
 import {
   type AtmosphereUniforms,
@@ -6,6 +6,10 @@ import {
   syncAtmosphereUniforms,
 } from '../shaders/atmosphere/atmosphereCommon.js'
 import type { AtmosphereParams } from '../types/sky.js'
+import {
+  AerialPerspectiveLUTPass,
+  type FrustumCornerUniforms,
+} from './AerialPerspectiveLUTPass.js'
 import { MultiScatteringLUTPass } from './MultiScatteringLUTPass.js'
 import { SkyViewLUTPass } from './SkyViewLUTPass.js'
 import { TransmittanceLUTPass } from './TransmittanceLUTPass.js'
@@ -14,20 +18,23 @@ export interface AtmosphereLUTTextures {
   readonly transmittance: Texture
   readonly multiScattering: Texture
   readonly skyView: Texture
+  readonly aerialPerspective: Texture
 }
 
 /**
- * Coordinates the 3 Hillaire (2020) real-time atmospheric LUT passes with
- * fine-grained dirty tracking so static frames incur zero LUT baking cost.
+ * Coordinates all 4 Hillaire (2020) real-time atmospheric LUT passes with
+ * fine-grained dirty tracking so static frames incur zero unnecessary baking cost.
  */
 export class AtmosphereLUTSystem {
   readonly uniforms: AtmosphereUniforms
   private readonly transmittancePass: TransmittanceLUTPass
   private readonly multiScatteringPass: MultiScatteringLUTPass
   private readonly skyViewPass: SkyViewLUTPass
+  private readonly aerialPerspectivePass: AerialPerspectiveLUTPass
 
   private mediumDirty = true
   private skyViewDirty = true
+  private aerialPerspectiveDirty = true
 
   constructor(sunDirection: Vector3, params: AtmosphereParams) {
     this.uniforms = createAtmosphereUniforms(sunDirection, params)
@@ -41,6 +48,11 @@ export class AtmosphereLUTSystem {
       this.transmittancePass.texture,
       this.multiScatteringPass.texture,
     )
+    this.aerialPerspectivePass = new AerialPerspectiveLUTPass(
+      this.uniforms,
+      this.transmittancePass.texture,
+      this.multiScatteringPass.texture,
+    )
   }
 
   get textures(): AtmosphereLUTTextures {
@@ -48,41 +60,75 @@ export class AtmosphereLUTSystem {
       transmittance: this.transmittancePass.texture,
       multiScattering: this.multiScatteringPass.texture,
       skyView: this.skyViewPass.texture,
+      aerialPerspective: this.aerialPerspectivePass.texture,
     }
   }
 
-  syncUniforms(sunDirection: Vector3, params: AtmosphereParams, mediumChanged: boolean): void {
+  get frustumUniforms(): FrustumCornerUniforms {
+    return this.aerialPerspectivePass.frustumUniforms
+  }
+
+  syncUniforms(
+    sunDirection: Vector3,
+    params: AtmosphereParams,
+    options: { mediumChanged?: boolean; skyViewChanged?: boolean; aerialPerspectiveChanged?: boolean } = {},
+  ): void {
     syncAtmosphereUniforms(this.uniforms, sunDirection, params)
-    if (mediumChanged) {
+    if (options.mediumChanged) {
       this.mediumDirty = true
+      this.skyViewDirty = true
+      this.aerialPerspectiveDirty = true
+    } else {
+      if (options.skyViewChanged) {
+        this.skyViewDirty = true
+        this.aerialPerspectiveDirty = true
+      }
+      if (options.aerialPerspectiveChanged) {
+        this.aerialPerspectiveDirty = true
+      }
     }
-    this.skyViewDirty = true
   }
 
   /**
    * Re-bake only the LUTs whose inputs changed since the last update.
-   * Returns true if any LUT was updated on this call.
+   * When `camera` is provided, updates the 32x32x32 Aerial Perspective LUT only if
+   * the camera frustum or atmospheric inputs changed (zero GPU cost on static frames).
+   * Returns true if any sky LUT (Transmittance / MultiScattering / SkyView) changed.
    */
-  update(renderer: WebGPURenderer): boolean {
-    let updated = false
+  update(renderer: WebGPURenderer, camera?: PerspectiveCamera): boolean {
+    let skyUpdated = false
     if (this.mediumDirty) {
       this.transmittancePass.render(renderer)
       this.multiScatteringPass.render(renderer)
       this.mediumDirty = false
       this.skyViewDirty = true
-      updated = true
+      this.aerialPerspectiveDirty = true
+      skyUpdated = true
     }
 
     if (this.skyViewDirty) {
       this.skyViewPass.render(renderer)
       this.skyViewDirty = false
-      updated = true
+      this.aerialPerspectiveDirty = true
+      skyUpdated = true
     }
 
-    return updated
+    if (camera) {
+      const rendered = this.aerialPerspectivePass.render(
+        renderer,
+        camera,
+        this.aerialPerspectiveDirty,
+      )
+      if (rendered) {
+        this.aerialPerspectiveDirty = false
+      }
+    }
+
+    return skyUpdated
   }
 
   dispose(): void {
+    this.aerialPerspectivePass.dispose()
     this.skyViewPass.dispose()
     this.multiScatteringPass.dispose()
     this.transmittancePass.dispose()

@@ -9,6 +9,8 @@ describe('dist public API surface', () => {
     expect(typeof mod.DynamicIBL).toBe('function')
     expect(typeof mod.SkyLightRig).toBe('function')
     expect(typeof mod.AtmosphereLUTSystem).toBe('function')
+    expect(typeof mod.AerialPerspectiveLUTPass).toBe('function')
+    expect(typeof mod.createAerialPerspectiveNode).toBe('function')
     expect(typeof mod.computeSolarPosition).toBe('function')
     expect(typeof mod.computeSolarTransmittance).toBe('function')
     expect(typeof mod.createSkyDomeMaterial).toBe('function')

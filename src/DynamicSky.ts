@@ -1,4 +1,12 @@
-import { Group, Mesh, type Scene, SphereGeometry, type Texture, Vector3 } from 'three'
+import {
+  Group,
+  Mesh,
+  type PerspectiveCamera,
+  type Scene,
+  SphereGeometry,
+  type Texture,
+  Vector3,
+} from 'three'
 import type { MeshBasicNodeMaterial, WebGPURenderer } from 'three/webgpu'
 import { DEFAULT_ATMOSPHERE_PARAMS } from './core/atmosphere.js'
 import { computeSolarPosition, normalizeTimeOfDay } from './core/ephemeris.js'
@@ -6,6 +14,11 @@ import { SKY_PRESETS } from './core/presets.js'
 import { DynamicIBL } from './lighting/DynamicIBL.js'
 import { SkyLightRig } from './lighting/SkyLightRig.js'
 import { AtmosphereLUTSystem, type AtmosphereLUTTextures } from './passes/AtmosphereLUTSystem.js'
+import {
+  createAerialPerspectiveNode,
+  type AerialPerspectiveNodeHandle,
+  type AerialPerspectivePassLike,
+} from './shaders/atmosphere/aerialPerspectiveNode.js'
 import { createSkyDomeMaterial } from './shaders/atmosphere/skyDomeNode.js'
 import type {
   AtmosphereParams,
@@ -23,6 +36,16 @@ const MEDIUM_KEYS: ReadonlySet<keyof AtmosphereParams> = new Set([
   'planetRadiusKm',
   'atmosphereHeightKm',
   'groundAlbedo',
+])
+
+const SKY_VIEW_KEYS: ReadonlySet<keyof AtmosphereParams> = new Set([
+  'mieDirectionalG',
+  'cameraAltitudeKm',
+])
+
+const AP_ONLY_KEYS: ReadonlySet<keyof AtmosphereParams> = new Set([
+  'aerialPerspectiveScale',
+  'aerialPerspectiveMaxDistanceKm',
 ])
 
 /**
@@ -80,7 +103,7 @@ export class DynamicSky extends Group {
     this.add(this.skyDome)
 
     if (options.enableLights ?? true) {
-      this.lightRig = new SkyLightRig()
+      this.lightRig = new SkyLightRig(options.lightRig)
       this.add(this.lightRig)
     } else {
       this.lightRig = null
@@ -104,12 +127,27 @@ export class DynamicSky extends Group {
   }
 
   /**
-   * Bake any dirty atmospheric LUTs on the GPU.
-   * When `targetScene` is passed, also updates `targetScene.environment` via PMREM
-   * whenever the sky changes (zero GPU cost on static frames).
+   * Create a TSL post-processing node that composites the 32x32x32 Aerial Perspective
+   * Froxel LUT over a `pass(scene, camera)` output. Remember to pass `camera` into
+   * `sky.update(renderer, scene, camera)` each frame when using aerial perspective.
    */
-  update(renderer: WebGPURenderer, targetScene?: Scene): this {
-    const lutUpdated = this.lutSystem.update(renderer)
+  createAerialPerspectiveNode(scenePass: AerialPerspectivePassLike): AerialPerspectiveNodeHandle {
+    return createAerialPerspectiveNode(
+      scenePass,
+      this.lutSystem.uniforms,
+      this.lutSystem.textures.aerialPerspective,
+      this.lutSystem.frustumUniforms,
+    )
+  }
+
+  /**
+   * Bake any dirty atmospheric LUTs on the GPU.
+   * - When `targetScene` is passed, also updates `targetScene.environment` via PMREM
+   *   whenever the sky changes (zero GPU cost on static frames).
+   * - When `camera` is passed, also updates the camera-aligned Aerial Perspective Froxel LUT.
+   */
+  update(renderer: WebGPURenderer, targetScene?: Scene, camera?: PerspectiveCamera): this {
+    const lutUpdated = this.lutSystem.update(renderer, camera)
     if (targetScene && (lutUpdated || this.iblDirty)) {
       targetScene.environment = this.ibl.update(renderer)
       this.iblDirty = false
@@ -132,20 +170,31 @@ export class DynamicSky extends Group {
 
   setCameraAltitude(altitudeKm: number): this {
     this.atmosphere.cameraAltitudeKm = Math.max(0.005, altitudeKm)
-    this.lutSystem.syncUniforms(this.sunDirection, this.atmosphere, false)
+    this.lutSystem.syncUniforms(this.sunDirection, this.atmosphere, {
+      skyViewChanged: true,
+      aerialPerspectiveChanged: true,
+    })
     return this
   }
 
   setAtmosphere(params: Partial<AtmosphereParams>): this {
     let mediumChanged = false
+    let skyViewChanged = false
+    let aerialPerspectiveChanged = false
     for (const key of Object.keys(params) as (keyof AtmosphereParams)[]) {
-      if (MEDIUM_KEYS.has(key)) {
-        mediumChanged = true
-      }
+      if (MEDIUM_KEYS.has(key)) mediumChanged = true
+      if (SKY_VIEW_KEYS.has(key)) skyViewChanged = true
+      if (AP_ONLY_KEYS.has(key)) aerialPerspectiveChanged = true
     }
     Object.assign(this.atmosphere, params)
-    this.lutSystem.syncUniforms(this.sunDirection, this.atmosphere, mediumChanged)
-    this.lightRig?.updateFromSolar(this.solar, this.atmosphere)
+    this.lutSystem.syncUniforms(this.sunDirection, this.atmosphere, {
+      mediumChanged,
+      skyViewChanged,
+      aerialPerspectiveChanged,
+    })
+    if (mediumChanged) {
+      this.lightRig?.updateFromSolar(this.solar, this.atmosphere)
+    }
     return this
   }
 
@@ -211,7 +260,11 @@ export class DynamicSky extends Group {
 
   private syncState(mediumChanged: boolean): void {
     this.solar = computeSolarPosition(this.timeOfDay, this.dayOfYear, this.latitude, this.sunDirection)
-    this.lutSystem.syncUniforms(this.sunDirection, this.atmosphere, mediumChanged)
+    this.lutSystem.syncUniforms(this.sunDirection, this.atmosphere, {
+      mediumChanged,
+      skyViewChanged: true,
+      aerialPerspectiveChanged: true,
+    })
     this.lightRig?.updateFromSolar(this.solar, this.atmosphere)
   }
 }
