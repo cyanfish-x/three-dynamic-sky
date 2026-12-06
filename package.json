@@ -42,9 +42,10 @@
     "build:site": "vitepress build docs && vite build --config examples/vite.config.ts",
     "preview": "vite preview --config examples/vite.config.ts --host 127.0.0.1 --port 4173 --strictPort",
     "test": "vitest",
+    "test:unit": "vitest run tests/unit",
     "test:run": "vitest run",
     "type-check": "tsc --noEmit",
-    "release:check": "pnpm type-check && pnpm test:run && pnpm build && pnpm pack --dry-run",
+    "release:check": "pnpm type-check && pnpm build && pnpm test:run && pnpm pack --dry-run",
     "prepublishOnly": "pnpm type-check && pnpm build",
     "clean": "rimraf dist dist-site"
   },
