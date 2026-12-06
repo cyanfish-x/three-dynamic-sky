@@ -8,8 +8,10 @@ export interface CSMShadowOptions {
   cascades?: number
   /** Maximum shadow distance from camera in world units. Defaults to 450. */
   maxFar?: number
-  /** Frustum split scheme. Defaults to 'practical'. */
-  mode?: 'practical' | 'uniform' | 'logarithmic'
+  /** Frustum split scheme. Defaults to 'custom' (near-biased practical split). */
+  mode?: 'practical' | 'uniform' | 'logarithmic' | 'custom'
+  /** Practical split lambda in [0, 1] when mode is 'custom' (higher = crisper near cascade). Defaults to 0.84. */
+  splitLambda?: number
   /** Margin behind the frustum for off-screen shadow casters (e.g. distant hills). Defaults to 240. */
   lightMargin?: number
   /** Smoothly blend between cascade boundaries. Defaults to true. */
@@ -58,18 +60,32 @@ export class SkyLightRig extends Group {
     this.sunLight.shadow.camera.right = bounds
     this.sunLight.shadow.camera.top = bounds
     this.sunLight.shadow.camera.bottom = -bounds
-    this.sunLight.shadow.bias = -0.0002
-    this.sunLight.shadow.normalBias = 0.08
-    this.sunLight.shadow.radius = 2.0
+    this.sunLight.shadow.bias = 0
+    this.sunLight.shadow.normalBias = 0.002
+    this.sunLight.shadow.radius = 2.5
 
     const useCsm = castShadow && (options.csm ?? true) !== false
     if (useCsm) {
       const csmOpts: CSMShadowOptions = typeof options.csm === 'object' ? options.csm : {}
+      const splitLambda = Math.max(0, Math.min(1, csmOpts.splitLambda ?? 0.84))
+      const mode = csmOpts.mode ?? 'custom'
       const csm = new CSMShadowNode(this.sunLight, {
         cascades: csmOpts.cascades ?? 4,
         maxFar: csmOpts.maxFar ?? 450,
-        mode: csmOpts.mode ?? 'practical',
+        mode,
         lightMargin: csmOpts.lightMargin ?? 240,
+        customSplitsCallback:
+          mode === 'custom'
+            ? (amount: number, near: number, far: number, target: number[]) => {
+                for (let i = 1; i < amount; i++) {
+                  const p = i / amount
+                  const uni = (near + (far - near) * p) / far
+                  const log = (near * Math.pow(far / Math.max(near, 1e-4), p)) / far
+                  target.push(uni + (log - uni) * splitLambda)
+                }
+                target.push(1)
+              }
+            : undefined,
       })
       csm.fade = csmOpts.fade ?? true
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

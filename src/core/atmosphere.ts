@@ -31,7 +31,7 @@ const NIGHT_MOON_COLOR = new Color('#7ea2d6')
 const DAY_ZENITH_COLOR = new Color('#6fa6e8')
 const TWILIGHT_ZENITH_COLOR = new Color('#293459')
 const NIGHT_ZENITH_COLOR = new Color('#0c1224')
-const DAY_GROUND_COLOR = new Color('#47423c')
+const DAY_GROUND_COLOR = new Color('#7a7064')
 const NIGHT_GROUND_COLOR = new Color('#0b0e18')
 
 function smoothstep(edge0: number, edge1: number, x: number): number {

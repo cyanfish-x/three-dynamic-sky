@@ -61,8 +61,9 @@ async function init(): Promise<void> {
   const terrain = createUETemplateTerrain({ size: 720, segments: 220, maxHeight: 54, tileSize: 2.0 })
   scene.add(terrain)
 
-  // 3-sphere PBR calibration lineup resting on the flat basin plaza
+  // 3-sphere PBR calibration lineup floating cleanly above the flat basin plaza
   const sphereGeo = new SphereGeometry(1.45, 64, 48)
+  const sphereY = 2.6
 
   const matteSphere = new Mesh(
     sphereGeo,
@@ -72,7 +73,7 @@ async function init(): Promise<void> {
       metalness: 0.0,
     }),
   )
-  matteSphere.position.set(-3.8, 1.45, 0)
+  matteSphere.position.set(-3.8, sphereY, 0)
   matteSphere.castShadow = true
   matteSphere.receiveShadow = true
   scene.add(matteSphere)
@@ -86,7 +87,7 @@ async function init(): Promise<void> {
       envMapIntensity: 1.2,
     }),
   )
-  mirrorSphere.position.set(0, 1.45, 0)
+  mirrorSphere.position.set(0, sphereY, 0)
   mirrorSphere.castShadow = true
   mirrorSphere.receiveShadow = true
   scene.add(mirrorSphere)
@@ -100,7 +101,7 @@ async function init(): Promise<void> {
       envMapIntensity: 1.1,
     }),
   )
-  satinMetalSphere.position.set(3.8, 1.45, 0)
+  satinMetalSphere.position.set(3.8, sphereY, 0)
   satinMetalSphere.castShadow = true
   satinMetalSphere.receiveShadow = true
   scene.add(satinMetalSphere)
