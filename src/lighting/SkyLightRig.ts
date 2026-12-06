@@ -67,13 +67,19 @@ export class SkyLightRig extends Group {
     const useCsm = castShadow && (options.csm ?? true) !== false
     if (useCsm) {
       const csmOpts: CSMShadowOptions = typeof options.csm === 'object' ? options.csm : {}
-      const splitLambda = Math.max(0, Math.min(1, csmOpts.splitLambda ?? 0.84))
+      const splitLambda = Math.max(0, Math.min(1, csmOpts.splitLambda ?? 0.88))
       const mode = csmOpts.mode ?? 'custom'
+      const maxFar = csmOpts.maxFar ?? 950
+      const lightMargin = csmOpts.lightMargin ?? 450
+
+      // Ensure cloned cascade shadow cameras have enough depth range to cover lightMargin + maxFar
+      this.sunLight.shadow.camera.far = Math.max(this.sunLight.shadow.camera.far, maxFar + lightMargin * 2)
+
       const csm = new CSMShadowNode(this.sunLight, {
         cascades: csmOpts.cascades ?? 4,
-        maxFar: csmOpts.maxFar ?? 450,
+        maxFar,
         mode,
-        lightMargin: csmOpts.lightMargin ?? 240,
+        lightMargin,
         customSplitsCallback:
           mode === 'custom'
             ? (amount: number, near: number, far: number, target: number[]) => {
