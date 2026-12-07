@@ -26,6 +26,7 @@ import {
 import {
   type AtmosphereUniforms,
   PI,
+  applySkyColorGrading,
   expVec3,
   miePhase,
   raySphereIntersectExit,
@@ -121,20 +122,20 @@ export class AerialPerspectiveLUTPass {
       const phaseR = rayleighPhase(cosTheta)
       const phaseM = miePhase(cosTheta, u.mieG)
 
-      // Dual-light lunar aerial perspective: creates UDS-style layered blue mist on distant mountains at night
+      // Dual-light lunar aerial perspective: creates UDS-style desaturated slate-blue mist on distant mountains
       const cosThetaMoon = dot(viewDir, moonDir)
       const phaseRMoon = rayleighPhase(cosThetaMoon)
       const phaseMMoon = miePhase(cosThetaMoon, clamp(u.mieG, float(-0.98), float(0.76)))
       const nightFade = float(1.0).sub(smoothstep(float(-0.06), float(0.14), sunDir.y))
       const moonIllum = float(0.5).mul(float(1.0).sub(cos(u.moonPhase.mul(2.0 * PI))))
-      const moonPhaseGain = float(0.28).add(moonIllum.mul(0.72))
+      const moonPhaseGain = float(0.3).add(moonIllum.mul(0.7))
       const moonWeight = nightFade
         .mul(moonPhaseGain)
         .mul(u.moonIntensity)
         .mul(u.nightBrightness)
-        .mul(0.18)
-      const moonTint = vec3(0.44, 0.66, 1.0).mul(moonWeight)
-      const airglowTint = vec3(0.01, 0.022, 0.052).mul(nightFade).mul(u.nightBrightness)
+        .mul(0.32)
+      const moonTint = vec3(0.76, 0.84, 0.98).mul(moonWeight)
+      const airglowTint = vec3(0.018, 0.025, 0.040).mul(nightFade).mul(u.nightBrightness)
 
       const dt = tMax.div(float(INTEGRATION_STEPS))
       const throughput = vec3(1.0).toVar()
@@ -218,7 +219,11 @@ export class AerialPerspectiveLUTPass {
       })
 
       const meanTrans = throughput.x.add(throughput.y).add(throughput.z).div(3.0)
-      return vec4(luminance.mul(SOLAR_ILLUMINANCE), clamp(meanTrans, float(0.0), float(1.0)))
+      const rawInScatter = luminance.mul(SOLAR_ILLUMINANCE)
+      const luma = dot(rawInScatter, vec3(0.2126, 0.7152, 0.0722))
+      const nightBalanced = mix(rawInScatter, vec3(luma), nightFade.mul(0.38))
+      const finalInScatter = applySkyColorGrading(nightBalanced, u.contrast, u.saturation)
+      return vec4(finalInScatter, clamp(meanTrans, float(0.0), float(1.0)))
     })
 
     this.pass = new FullscreenPass(apNode())

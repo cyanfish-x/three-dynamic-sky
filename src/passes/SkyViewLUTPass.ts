@@ -9,6 +9,7 @@ import {
   float,
   length,
   max,
+  mix,
   normalize,
   screenUV,
   select,
@@ -21,6 +22,7 @@ import {
 import {
   type AtmosphereUniforms,
   PI,
+  applySkyColorGrading,
   expVec3,
   miePhase,
   raySphereIntersectExit,
@@ -81,20 +83,22 @@ export class SkyViewLUTPass {
       const phaseR = rayleighPhase(cosTheta)
       const phaseM = miePhase(cosTheta, u.mieG)
 
-      // Dual-light atmosphere: moonlight scattering & Purkinje blue-silver shift at night
+      // Dual-light atmosphere: desaturated silver-blue Purkinje moonlight scattering at night.
+      // Rayleigh scattering already amplifies blue 5.7x over red, so moonTint stays near
+      // neutral cool-silver to avoid oversaturated neon-blue skies (matching UE5 UDS).
       const cosThetaMoon = dot(viewDir, moonDir)
       const phaseRMoon = rayleighPhase(cosThetaMoon)
       const phaseMMoon = miePhase(cosThetaMoon, clamp(u.mieG, float(-0.98), float(0.76)))
       const nightFade = float(1.0).sub(smoothstep(float(-0.06), float(0.14), sunDir.y))
       const moonIllum = float(0.5).mul(float(1.0).sub(cos(u.moonPhase.mul(2.0 * PI))))
-      const moonPhaseGain = float(0.28).add(moonIllum.mul(0.72))
+      const moonPhaseGain = float(0.3).add(moonIllum.mul(0.7))
       const moonWeight = nightFade
         .mul(moonPhaseGain)
         .mul(u.moonIntensity)
         .mul(u.nightBrightness)
-        .mul(0.16)
-      const moonTint = vec3(0.46, 0.68, 1.0).mul(moonWeight)
-      const airglowTint = vec3(0.008, 0.019, 0.048).mul(nightFade).mul(u.nightBrightness)
+        .mul(0.22)
+      const moonTint = vec3(0.76, 0.84, 0.98).mul(moonWeight)
+      const airglowTint = vec3(0.014, 0.021, 0.035).mul(nightFade).mul(u.nightBrightness)
 
       const throughput = vec3(1.0).toVar()
       const luminance = vec3(0.0).toVar()
@@ -223,7 +227,11 @@ export class SkyViewLUTPass {
         .mul(groundDirect.add(groundIndirect).add(groundMoonBounce))
       luminance.addAssign(select(hitGround, groundRadiance, vec3(0.0)))
 
-      return luminance.mul(SOLAR_ILLUMINANCE)
+      const rawRadiance = luminance.mul(SOLAR_ILLUMINANCE)
+      // Subtle scotopic desaturation at night + UDS-style global contrast/saturation grading
+      const luma = dot(rawRadiance, vec3(0.2126, 0.7152, 0.0722))
+      const nightBalanced = mix(rawRadiance, vec3(luma), nightFade.mul(0.34))
+      return applySkyColorGrading(nightBalanced, u.contrast, u.saturation)
     })
 
     this.pass = new FullscreenPass(skyViewNode())

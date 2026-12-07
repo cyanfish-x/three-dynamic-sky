@@ -14,6 +14,7 @@ import { computeLunarPosition, computeSolarPosition, normalizeTimeOfDay } from '
 import { SKY_PRESETS } from './core/presets.js'
 import { DynamicIBL } from './lighting/DynamicIBL.js'
 import { SkyLightRig } from './lighting/SkyLightRig.js'
+import { StarfieldMesh } from './lighting/StarfieldMesh.js'
 import { AtmosphereLUTSystem, type AtmosphereLUTTextures } from './passes/AtmosphereLUTSystem.js'
 import {
   createAerialPerspectiveNode,
@@ -43,6 +44,8 @@ const MEDIUM_KEYS: ReadonlySet<keyof AtmosphereParams> = new Set([
 const SKY_VIEW_KEYS: ReadonlySet<keyof AtmosphereParams> = new Set([
   'mieDirectionalG',
   'cameraAltitudeKm',
+  'contrast',
+  'saturation',
   'nightBrightness',
   'moonPhase',
   'moonIntensity',
@@ -60,6 +63,7 @@ const AP_ONLY_KEYS: ReadonlySet<keyof AtmosphereParams> = new Set([
  */
 export class DynamicSky extends Group {
   readonly skyDome: Mesh
+  readonly starfield: StarfieldMesh
   readonly lightRig: SkyLightRig | null
 
   private readonly domeGeometry: SphereGeometry
@@ -119,6 +123,9 @@ export class DynamicSky extends Group {
     this.skyDome.name = 'DynamicSkyDome'
     this.skyDome.frustumCulled = false
     this.add(this.skyDome)
+
+    this.starfield = new StarfieldMesh(this.lutSystem.uniforms, domeRadius * 0.985)
+    this.add(this.starfield)
 
     if (options.enableLights ?? true) {
       this.lightRig = new SkyLightRig(options.lightRig)
@@ -249,10 +256,11 @@ export class DynamicSky extends Group {
   }
 
   /**
-   * Keep sky dome centered on the active camera so it always appears at infinity.
+   * Keep sky dome and starfield centered on the active camera so they always appear at infinity.
    */
   followCamera(cameraPosition: Vector3): this {
     this.skyDome.position.copy(cameraPosition)
+    this.starfield.position.copy(cameraPosition)
     return this
   }
 
@@ -302,6 +310,7 @@ export class DynamicSky extends Group {
     this.domeGeometry.dispose()
     this.domeMaterial.dispose()
     this.iblMaterial.dispose()
+    this.starfield.dispose()
     this.ownedMoonTexture?.dispose()
     this.lutSystem.dispose()
     this.ibl.dispose()
@@ -317,6 +326,7 @@ export class DynamicSky extends Group {
       this.atmosphere.moonPhase,
       this.moonDirection,
     )
+    this.starfield.updateSiderealOrientation(this.timeOfDay, this.dayOfYear, this.latitude)
     this.lutSystem.syncUniforms(this.sunDirection, this.atmosphere, {
       mediumChanged,
       skyViewChanged: true,

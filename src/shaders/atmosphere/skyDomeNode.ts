@@ -49,15 +49,6 @@ function hash31(p: any): any {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function hash33(p: any): any {
-  return vec3(
-    fract(sin(dot(p, vec3(127.1, 311.7, 74.7))).mul(43758.5453123)),
-    fract(sin(dot(p, vec3(269.5, 183.3, 246.1))).mul(43758.5453123)),
-    fract(sin(dot(p, vec3(113.5, 271.9, 124.6))).mul(43758.5453123)),
-  )
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function valueNoise3D(p: any): any {
   const i = floor(p)
   const f = fract(p)
@@ -78,34 +69,6 @@ function valueNoise3D(p: any): any {
   const nx11 = mix(n011, n111, u.x)
 
   return mix(mix(nx00, nx10, u.y), mix(nx01, nx11, u.y), u.z)
-}
-
-/**
- * 3D jittered spherical starfield layer (no polar pinching, smooth Gaussian pinpoints,
- * and physically-inspired blackbody star tinting from blue-white O/B to warm amber K/M).
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function sampleStarLayer(viewDir: any, scale: number, threshold: number, sharpness: number): any {
-  const p = vec3(viewDir).mul(scale)
-  const cell = floor(p)
-  const local = fract(p)
-  const rnd = vec3(hash33(cell))
-  const starCenter = rnd.mul(0.56).add(0.22)
-  const delta = local.sub(starCenter)
-  const distSq = dot(delta, delta)
-
-  const presence = smoothstep(
-    float(threshold),
-    float(1.0),
-    float(hash31(cell.add(vec3(17.1, 31.7, 53.3)))),
-  )
-  const pinpoint = exp(distSq.negate().mul(sharpness))
-
-  const coolStar = vec3(0.72, 0.85, 1.0)
-  const warmStar = vec3(1.0, 0.84, 0.64)
-  const starColor = mix(coolStar, warmStar, smoothstep(float(0.35), float(0.88), rnd.x))
-
-  return starColor.mul(presence.mul(presence).mul(pinpoint))
 }
 
 /**
@@ -137,10 +100,10 @@ export function createSkyDomeMaterial(
     )
     const skyRadiance = texture(luts.skyView, skyUv).rgb
 
-    // Subtle night sky airglow floor (present in both sky dome and IBL)
+    // Subtle desaturated slate-blue night airglow floor (present in both sky dome and IBL)
     const nightFactor = float(1.0).sub(smoothstep(float(-0.16), float(0.05), sunDir.y))
     const aboveHorizon = smoothstep(float(-0.02), float(0.24), viewDir.y)
-    const nightAmbient = vec3(0.006, 0.013, 0.032)
+    const nightAmbient = vec3(0.009, 0.014, 0.024)
       .mul(nightFactor)
       .mul(aboveHorizon)
       .mul(u.nightBrightness)
@@ -250,15 +213,20 @@ export function createSkyDomeMaterial(
       u.planetRadius,
       u.atmosphereTopRadius,
     )
-    const moonTrans = texture(luts.transmittance, moonTransUv).rgb
+    const moonTransRaw = texture(luts.transmittance, moonTransUv).rgb
+    // Keep warm amber moonrise right near horizon (< 8 deg), cool silver-white higher up (like UDS)
+    const moonTransMean = moonTransRaw.r.add(moonTransRaw.g).add(moonTransRaw.b).div(3.0)
+    const moonHorizonWarmth = float(1.0).sub(smoothstep(float(0.02), float(0.22), moonDir.y))
+    const moonTrans = mix(vec3(moonTransMean), moonTransRaw, moonHorizonWarmth)
+
     const moonIllum = float(0.5).mul(float(1.0).sub(cos(phaseAngle)))
     const moonDayFade = float(1.0).sub(smoothstep(float(-0.02), float(0.22), sunDir.y))
 
-    // Calibrated linear HDR (~0.22 dark maria to ~1.30 bright highlands) so craters stay sharp
-    const moonDiskColor = vec3(0.95, 0.97, 1.0)
+    // Calibrated cool-silver linear HDR so dark maria and bright highlands stay crisp below Bloom
+    const moonDiskColor = vec3(0.92, 0.96, 1.0)
       .mul(moonAlbedo)
       .mul(moonLit)
-      .mul(2.15)
+      .mul(2.35)
       .add(earthshine)
     const moonDiskRadiance = moonDiskColor
       .mul(moonTrans)
@@ -266,36 +234,25 @@ export function createSkyDomeMaterial(
       .mul(u.moonIntensity)
       .mul(float(0.25).add(moonDayFade.mul(0.75)))
 
-    // Soft silver-blue lunar corona / aureole (fills sub-texel Mie peak around the moon)
+    // Tight, subtle silver-blue lunar corona blending cleanly into SkyViewLUT atmospheric scatter
     const moonCoronaScale = moonIllum
       .mul(u.moonIntensity)
       .mul(u.nightBrightness)
       .mul(nightFactor)
       .mul(smoothstep(float(-0.04), float(0.08), moonDir.y))
-    const moonAureole = pow(cosMoonPos, float(130.0))
-      .mul(0.36)
-      .add(pow(cosMoonPos, float(18.0)).mul(0.065))
+    const moonAureole = pow(cosMoonPos, float(260.0))
+      .mul(0.24)
+      .add(pow(cosMoonPos, float(32.0)).mul(0.032))
     const moonCoronaRadiance = select(
       abovePlanet,
-      vec3(0.66, 0.80, 1.0).mul(moonTrans).mul(moonAureole).mul(moonCoronaScale),
+      vec3(0.78, 0.86, 1.0).mul(moonTrans).mul(moonAureole).mul(moonCoronaScale),
       vec3(0.0),
     )
 
-    // 4. Multi-scale 3D procedural starfield (occluded by lunar disk & softened near full moon)
+    // 4. Procedural Milky Way band + dark dust rift (sharp stars rendered by BSC5 StarfieldMesh)
     const moonWashout = float(1.0).sub(
       pow(cosMoonPos, float(10.0)).mul(0.65).mul(moonIllum).mul(u.moonIntensity),
     )
-    const starVis = aboveHorizon
-      .mul(nightFactor)
-      .mul(u.starIntensity)
-      .mul(float(1.0).sub(moonDiskMask))
-      .mul(clamp(moonWashout, float(0.25), float(1.0)))
-
-    const heroStars = sampleStarLayer(viewDir, 155.0, 0.86, 46.0).mul(2.4)
-    const faintStars = sampleStarLayer(viewDir, 330.0, 0.78, 52.0).mul(0.95)
-    const stars = select(abovePlanet, heroStars.add(faintStars).mul(starVis), vec3(0.0))
-
-    // 5. Procedural Milky Way band + dark dust rift along tilted galactic plane
     const galAxis = normalize(vec3(0.42, 0.56, -0.71))
     const galLat = dot(viewDir, galAxis)
     const galBand = exp(galLat.mul(galLat).negate().mul(16.0))
@@ -306,7 +263,7 @@ export function createSkyDomeMaterial(
       smoothstep(float(0.36), float(0.74), mwNoise2).mul(galCore).mul(0.72),
     )
     const mwCloud = smoothstep(float(0.25), float(0.82), mwNoise1.mul(0.65).add(mwNoise2.mul(0.35)))
-    const mwColor = mix(vec3(0.18, 0.28, 0.52), vec3(0.38, 0.42, 0.62), galCore)
+    const mwColor = mix(vec3(0.22, 0.28, 0.42), vec3(0.38, 0.41, 0.52), galCore)
     const milkyWay = select(
       abovePlanet,
       mwColor
@@ -319,7 +276,7 @@ export function createSkyDomeMaterial(
         .mul(u.nightBrightness)
         .mul(float(1.0).sub(moonDiskMask))
         .mul(clamp(moonWashout, float(0.35), float(1.0)))
-        .mul(0.16),
+        .mul(0.14),
       vec3(0.0),
     )
 
@@ -329,7 +286,6 @@ export function createSkyDomeMaterial(
       .add(moonCoronaRadiance)
       .add(nightAmbient)
       .add(milkyWay)
-      .add(stars)
       .mul(u.exposure)
   })
 

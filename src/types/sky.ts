@@ -36,6 +36,10 @@ export interface AtmosphereParams {
   ozone: number
   /** Overall sky radiance exposure multiplier. */
   exposure: number
+  /** Global sky & aerial perspective contrast around 18% middle grey (1.0 = neutral, <1 = softer/airier, >1 = deeper). */
+  contrast: number
+  /** Global sky & aerial perspective color saturation (1.0 = neutral, 0 = monochrome, >1 = vivid). */
+  saturation: number
   /** Night starfield visibility multiplier (0 = off, 1 = default). */
   starIntensity: number
   /** Procedural Milky Way band intensity at night (0 = off, 0.65 = default). */

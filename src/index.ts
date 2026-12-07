@@ -1,6 +1,7 @@
 export { DynamicSky } from './DynamicSky.js'
 export { DynamicIBL } from './lighting/DynamicIBL.js'
 export { SkyLightRig } from './lighting/SkyLightRig.js'
+export { StarfieldMesh } from './lighting/StarfieldMesh.js'
 export type { CSMShadowOptions, SkyLightRigOptions } from './lighting/SkyLightRig.js'
 export {
   computeLunarPosition,

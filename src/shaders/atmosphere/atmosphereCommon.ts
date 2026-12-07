@@ -6,6 +6,7 @@ import {
   exp,
   float,
   max,
+  mix,
   pow,
   select,
   sign,
@@ -50,6 +51,8 @@ export function createAtmosphereUniforms(
     mieG: uniform(params.mieDirectionalG),
     ozoneScale: uniform(params.ozone),
     exposure: uniform(params.exposure),
+    contrast: uniform(params.contrast),
+    saturation: uniform(params.saturation),
     starIntensity: uniform(params.starIntensity),
     milkyWayIntensity: uniform(params.milkyWayIntensity),
     nightBrightness: uniform(params.nightBrightness),
@@ -88,6 +91,8 @@ export function syncAtmosphereUniforms(
   u.mieG.value = params.mieDirectionalG
   u.ozoneScale.value = params.ozone
   u.exposure.value = params.exposure
+  u.contrast.value = params.contrast
+  u.saturation.value = params.saturation
   u.starIntensity.value = params.starIntensity
   u.milkyWayIntensity.value = params.milkyWayIntensity
   u.nightBrightness.value = params.nightBrightness
@@ -268,4 +273,26 @@ export function skyViewVToLat(v: any): any {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function expVec3(v: any): any {
   return vec3(exp(v.x), exp(v.y), exp(v.z))
+}
+
+/**
+ * UDS-style global sky color grading (contrast pivoted around 18% middle grey +
+ * Rec.709 luminance saturation). Applied uniformly to SkyViewLUT and AerialPerspectiveLUT
+ * so the sky dome, DynamicIBL, and distant mountain mist always stay color-locked.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function applySkyColorGrading(color: any, contrastNode: any, saturationNode: any): any {
+  const safe = max(color, vec3(0.0))
+  const c = clamp(float(contrastNode), float(0.2), float(2.5))
+  const pivot = float(0.18)
+  const r = pow(max(safe.x.div(pivot), float(1e-5)), c).mul(pivot)
+  const g = pow(max(safe.y.div(pivot), float(1e-5)), c).mul(pivot)
+  const b = pow(max(safe.z.div(pivot), float(1e-5)), c).mul(pivot)
+  const contrasted = select(
+    safe.x.add(safe.y).add(safe.z).greaterThan(1e-6),
+    vec3(r, g, b),
+    vec3(0.0),
+  )
+  const luma = dot(contrasted, vec3(0.2126, 0.7152, 0.0722))
+  return max(mix(vec3(luma), contrasted, clamp(float(saturationNode), float(0.0), float(2.5))), vec3(0.0))
 }

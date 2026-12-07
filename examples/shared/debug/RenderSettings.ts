@@ -79,7 +79,7 @@ function saveSettings(key: string | null, data: PersistedRenderSettings): void {
 function setSceneWireframe(scene: Scene, enabled: boolean): void {
   scene.traverse((obj) => {
     if (!(obj instanceof Mesh)) return
-    if (obj.name === 'DynamicSkyDome') return
+    if (obj.name === 'DynamicSkyDome' || obj.name === 'DynamicStarfield') return
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
     for (const mat of mats) {
       if (mat && 'wireframe' in mat) {

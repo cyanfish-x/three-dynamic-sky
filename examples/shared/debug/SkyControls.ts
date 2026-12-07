@@ -68,6 +68,8 @@ export function attachSkyControls(
   let rayleighSlider!: ReturnType<typeof folder.addSlider>
   let ozoneSlider!: ReturnType<typeof folder.addSlider>
   let exposureSlider!: ReturnType<typeof folder.addSlider>
+  let contrastSlider!: ReturnType<typeof folder.addSlider>
+  let saturationSlider!: ReturnType<typeof folder.addSlider>
   let nightBrightnessSlider!: ReturnType<typeof folder.addSlider>
   let moonPhaseSlider!: ReturnType<typeof folder.addSlider>
   let starIntensitySlider!: ReturnType<typeof folder.addSlider>
@@ -82,6 +84,8 @@ export function attachSkyControls(
     rayleighSlider.setValue(next.atmosphere.rayleigh)
     ozoneSlider.setValue(next.atmosphere.ozone)
     exposureSlider.setValue(next.atmosphere.exposure)
+    contrastSlider.setValue(next.atmosphere.contrast)
+    saturationSlider.setValue(next.atmosphere.saturation)
     nightBrightnessSlider.setValue(next.atmosphere.nightBrightness)
     moonPhaseSlider.setValue(next.atmosphere.moonPhase)
     starIntensitySlider.setValue(next.atmosphere.starIntensity)
@@ -139,6 +143,26 @@ export function attachSkyControls(
     value: initialState.atmosphere.exposure,
     format: (v) => v.toFixed(2),
     onChange: (v) => sky.setAtmosphere({ exposure: v }),
+  })
+
+  contrastSlider = folder.addSlider({
+    label: '色彩对比度',
+    min: 0.3,
+    max: 2.0,
+    step: 0.02,
+    value: initialState.atmosphere.contrast,
+    format: (v) => v.toFixed(2),
+    onChange: (v) => sky.setAtmosphere({ contrast: v }),
+  })
+
+  saturationSlider = folder.addSlider({
+    label: '色彩饱和度',
+    min: 0.0,
+    max: 2.0,
+    step: 0.02,
+    value: initialState.atmosphere.saturation,
+    format: (v) => v.toFixed(2),
+    onChange: (v) => sky.setAtmosphere({ saturation: v }),
   })
 
   folder.addSlider({
