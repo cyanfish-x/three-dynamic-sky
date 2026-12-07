@@ -106,11 +106,15 @@ export function createSkyDomeMaterial(
       .mul(u.starIntensity)
     const stars = vec3(0.9, 0.94, 1.0).mul(starMask).mul(1.8)
 
-    // Linear HDR radiance scaled by exposure (tone-mapped by WebGPURenderer ACESFilmic)
-    const total = includeSunDisk
-      ? skyRadiance.add(sunRadiance).add(nightAmbient).add(stars)
-      : skyRadiance.add(nightAmbient).add(stars)
-    return total.mul(u.exposure)
+    // Linear HDR radiance scaled by exposure (tone-mapped by WebGPURenderer ACESFilmic).
+    // For unshadowed IBL baking (includeSunDisk = false), softly compress directional
+    // forward-scattered horizon glare so shadowed surfaces don't glow through mountains,
+    // letting the CSM-shadowed DirectionalLight own directional sun highlights.
+    if (includeSunDisk) {
+      return skyRadiance.add(sunRadiance).add(nightAmbient).add(stars).mul(u.exposure)
+    }
+    const ambientSky = skyRadiance.div(vec3(1.0).add(skyRadiance.mul(0.65)))
+    return ambientSky.add(nightAmbient).mul(u.exposure)
   })
 
   const material = new MeshBasicNodeMaterial({

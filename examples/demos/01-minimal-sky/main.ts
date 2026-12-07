@@ -93,8 +93,8 @@ async function init(): Promise<void> {
   satinMetalSphere.receiveShadow = true
   scene.add(satinMetalSphere)
 
-  // WebGPU + TSL Post-Processing: Aerial Perspective (LUT #4) + restrained UE5-like HDR Bloom
-  sky.setAtmosphere({ aerialPerspectiveScale: 2.5, aerialPerspectiveMaxDistanceKm: 12 })
+  // WebGPU + TSL Post-Processing: Aerial Perspective (LUT #4, 1:1 physical scale) + restrained HDR Bloom
+  sky.setAtmosphere({ aerialPerspectiveScale: 1.0, aerialPerspectiveMaxDistanceKm: 16 })
   const postProcessing = new PostProcessing(renderer)
   const scenePass = pass(scene, camera)
   const apHandle = sky.createAerialPerspectiveNode(scenePass)

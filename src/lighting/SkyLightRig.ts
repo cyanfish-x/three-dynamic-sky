@@ -6,15 +6,15 @@ import type { AtmosphereParams, SolarPosition } from '../types/sky.js'
 export interface CSMShadowOptions {
   /** Number of shadow cascades (2–4). Defaults to 4. */
   cascades?: number
-  /** Maximum shadow distance from camera in world units. Defaults to 450. */
+  /** Maximum shadow distance from camera in world units. Defaults to 900. */
   maxFar?: number
   /** Frustum split scheme. Defaults to 'custom' (near-biased practical split). */
   mode?: 'practical' | 'uniform' | 'logarithmic' | 'custom'
-  /** Practical split lambda in [0, 1] when mode is 'custom' (higher = crisper near cascade). Defaults to 0.84. */
+  /** Practical split lambda in [0, 1] when mode is 'custom' (higher = crisper near cascade). Defaults to 0.65. */
   splitLambda?: number
-  /** Margin behind the frustum for off-screen shadow casters (e.g. distant hills). Defaults to 240. */
+  /** Extrusion distance toward sun to capture off-frustum mountain/building casters. Defaults to 1500. */
   lightMargin?: number
-  /** Smoothly blend between cascade boundaries. Defaults to true. */
+  /** Smoothly blend between cascade boundaries. Defaults to false (avoids upstream Three.js CSM bounds mismatch when camera.far > maxFar). */
   fade?: boolean
 }
 
@@ -39,6 +39,7 @@ export class SkyLightRig extends Group {
   readonly csmNode: CSMShadowNode | null
 
   private lightDistance: number
+  private ambientScale = 1.0
   private readonly sampleCache: SkyLightSample
   private readonly tempDir = new Vector3()
 
@@ -61,16 +62,16 @@ export class SkyLightRig extends Group {
     this.sunLight.shadow.camera.top = bounds
     this.sunLight.shadow.camera.bottom = -bounds
     this.sunLight.shadow.bias = 0
-    this.sunLight.shadow.normalBias = 0.002
-    this.sunLight.shadow.radius = 2.5
+    this.sunLight.shadow.normalBias = 0.005
+    this.sunLight.shadow.radius = 2.0
 
     const useCsm = castShadow && (options.csm ?? true) !== false
     if (useCsm) {
       const csmOpts: CSMShadowOptions = typeof options.csm === 'object' ? options.csm : {}
-      const splitLambda = Math.max(0, Math.min(1, csmOpts.splitLambda ?? 0.88))
+      const splitLambda = Math.max(0, Math.min(1, csmOpts.splitLambda ?? 0.65))
       const mode = csmOpts.mode ?? 'custom'
-      const maxFar = csmOpts.maxFar ?? 950
-      const lightMargin = csmOpts.lightMargin ?? 450
+      const maxFar = csmOpts.maxFar ?? 900
+      const lightMargin = csmOpts.lightMargin ?? 1500
 
       // Ensure cloned cascade shadow cameras have enough depth range to cover lightMargin + maxFar
       this.sunLight.shadow.camera.far = Math.max(this.sunLight.shadow.camera.far, maxFar + lightMargin * 2)
@@ -93,7 +94,7 @@ export class SkyLightRig extends Group {
               }
             : undefined,
       })
-      csm.fade = csmOpts.fade ?? true
+      csm.fade = csmOpts.fade ?? false
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       ;(this.sunLight.shadow as any).shadowNode = csm
       this.csmNode = csm
@@ -125,6 +126,19 @@ export class SkyLightRig extends Group {
     return this
   }
 
+  /**
+   * Scale HemisphereLight fill intensity (automatically lowered when DynamicIBL is active
+   * on scene.environment so shadowed areas do not receive double sky ambient).
+   */
+  setAmbientScale(scale: number): this {
+    const clamped = Math.max(0, Math.min(2, scale))
+    if (this.ambientScale !== clamped) {
+      this.ambientScale = clamped
+      this.hemisphereLight.intensity = this.sampleCache.hemisphereIntensity * this.ambientScale
+    }
+    return this
+  }
+
   updateFromSolar(solar: SolarPosition, atmosphere: AtmosphereParams = DEFAULT_ATMOSPHERE_PARAMS): void {
     const sample = sampleSkyLighting(solar.elevation, atmosphere, this.sampleCache)
 
@@ -141,7 +155,7 @@ export class SkyLightRig extends Group {
 
     this.hemisphereLight.color.copy(sample.skyColor)
     this.hemisphereLight.groundColor.copy(sample.groundColor)
-    this.hemisphereLight.intensity = sample.hemisphereIntensity
+    this.hemisphereLight.intensity = sample.hemisphereIntensity * this.ambientScale
   }
 
   dispose(): void {

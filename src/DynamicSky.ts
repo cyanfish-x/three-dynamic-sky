@@ -148,9 +148,15 @@ export class DynamicSky extends Group {
    */
   update(renderer: WebGPURenderer, targetScene?: Scene, camera?: PerspectiveCamera): this {
     const lutUpdated = this.lutSystem.update(renderer, camera)
-    if (targetScene && (lutUpdated || this.iblDirty)) {
-      targetScene.environment = this.ibl.update(renderer)
-      this.iblDirty = false
+    if (targetScene) {
+      // Avoid double-counting HemisphereLight on top of scene.environment PMREM IBL
+      this.lightRig?.setAmbientScale(0.12)
+      if (lutUpdated || this.iblDirty) {
+        targetScene.environment = this.ibl.update(renderer)
+        this.iblDirty = false
+      }
+    } else {
+      this.lightRig?.setAmbientScale(1.0)
     }
     return this
   }

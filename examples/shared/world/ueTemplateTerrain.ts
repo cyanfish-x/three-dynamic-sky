@@ -129,11 +129,12 @@ export function createWorldGridMaterial(tileSize = 1.2): MeshStandardNodeMateria
   })
 
   const roughnessNode = Fn(() => {
-    // Smooth UE5-like floor sheen on flat plaza, matte sculpted clay on surrounding hills
-    const baseRough = mix(float(0.38), float(0.27), checker)
-    const slopeRough = mountainBlend.mul(0.48)
-    const lineRough = minorLine.mul(0.35)
-    return clamp(baseRough.add(slopeRough).add(lineRough), float(0.22), float(0.9))
+    // Matte UE5 M_WorldGridMaterial finish so shadowed basin floor stays grounded
+    // instead of washing out with grazing-angle horizon IBL Fresnel reflection
+    const baseRough = mix(float(0.72), float(0.58), checker)
+    const slopeRough = mountainBlend.mul(0.22)
+    const lineRough = minorLine.mul(0.18)
+    return clamp(baseRough.add(slopeRough).add(lineRough), float(0.52), float(0.94))
   })
 
   const material = new MeshStandardNodeMaterial({
@@ -185,6 +186,60 @@ export function createUETemplateTerrain(options: UETemplateTerrainOptions = {}):
   }
 
   geometry.computeVertexNormals()
+
+  // Append a reversed-winding underside shell offset downward so Three.js's default
+  // BackSide shadow pass renders the entire mountain solidly without culling gentle
+  // slopes (slope < sunElevation) — prevents low-angle sunlight leaking through
+  // single-sided heightfields while keeping zero shadow acne on the flat plaza.
+  const topPos = geometry.attributes.position as BufferAttribute
+  const topNorm = geometry.attributes.normal as BufferAttribute
+  const topUv = geometry.attributes.uv as BufferAttribute
+  const topIndex = geometry.getIndex()!
+  const vCount = topPos.count
+  const iCount = topIndex.count
+  const shellThickness = 1.5
+
+  const mergedPos = new Float32Array(vCount * 2 * 3)
+  const mergedNorm = new Float32Array(vCount * 2 * 3)
+  const mergedUv = new Float32Array(vCount * 2 * 2)
+
+  mergedPos.set(topPos.array as Float32Array, 0)
+  mergedNorm.set(topNorm.array as Float32Array, 0)
+  mergedUv.set(topUv.array as Float32Array, 0)
+
+  for (let i = 0; i < vCount; i++) {
+    const i3 = i * 3
+    const b3 = (vCount + i) * 3
+    mergedPos[b3] = mergedPos[i3]
+    mergedPos[b3 + 1] = mergedPos[i3 + 1] - shellThickness
+    mergedPos[b3 + 2] = mergedPos[i3 + 2]
+    mergedNorm[b3] = -mergedNorm[i3]
+    mergedNorm[b3 + 1] = -mergedNorm[i3 + 1]
+    mergedNorm[b3 + 2] = -mergedNorm[i3 + 2]
+
+    const i2 = i * 2
+    const b2 = (vCount + i) * 2
+    mergedUv[b2] = mergedUv[i2]
+    mergedUv[b2 + 1] = mergedUv[i2 + 1]
+  }
+
+  const mergedIndex = new Uint32Array(iCount * 2)
+  for (let i = 0; i < iCount; i++) {
+    mergedIndex[i] = topIndex.getX(i)
+  }
+  for (let i = 0; i < iCount; i += 3) {
+    // Reversed winding for underside shell
+    mergedIndex[iCount + i] = topIndex.getX(i) + vCount
+    mergedIndex[iCount + i + 1] = topIndex.getX(i + 2) + vCount
+    mergedIndex[iCount + i + 2] = topIndex.getX(i + 1) + vCount
+  }
+
+  geometry.setAttribute('position', new BufferAttribute(mergedPos, 3))
+  geometry.setAttribute('normal', new BufferAttribute(mergedNorm, 3))
+  geometry.setAttribute('uv', new BufferAttribute(mergedUv, 2))
+  geometry.setIndex(new BufferAttribute(mergedIndex, 1))
+  geometry.computeBoundingSphere()
+  geometry.computeBoundingBox()
 
   const material = createWorldGridMaterial(tileSize)
   const mesh = new Mesh(geometry, material)
