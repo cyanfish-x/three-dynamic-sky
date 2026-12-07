@@ -11,3 +11,5 @@ actions/.env
 *.tgz
 .DS_Store
 Thumbs.db
+
+problem-shot
