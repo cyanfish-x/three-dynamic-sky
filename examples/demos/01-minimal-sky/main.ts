@@ -1,14 +1,44 @@
 import {
   ACESFilmicToneMapping,
   Clock,
+  HalfFloatType,
   Mesh,
   PerspectiveCamera,
+  RGFormat,
   Scene,
   SphereGeometry,
+  UnsignedByteType,
 } from 'three'
-import { MeshStandardNodeMaterial, PostProcessing, WebGPURenderer } from 'three/webgpu'
-import { pass } from 'three/tsl'
+import {
+  MeshPhysicalNodeMaterial,
+  MeshStandardNodeMaterial,
+  PostProcessing,
+  WebGPURenderer,
+} from 'three/webgpu'
+import {
+  add,
+  diffuseColor,
+  float,
+  metalness,
+  min,
+  mix,
+  mrt,
+  normalView,
+  output,
+  pass,
+  roughness,
+  select,
+  smoothstep,
+  uniform,
+  vec2,
+  vec3,
+  vec4,
+  velocity,
+} from 'three/tsl'
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
+import { ssgi } from 'three/addons/tsl/display/SSGINode.js'
+import { ssr } from 'three/addons/tsl/display/SSRNode.js'
+import { traa } from 'three/addons/tsl/display/TRAANode.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { DynamicSky, SKY_PRESETS } from 'three-dynamic-sky'
 import { GlassPanel, createHintBar, createTitleOverlay } from '../../shared/ui/index.js'
@@ -18,7 +48,8 @@ import { createUETemplateTerrain } from '../../shared/world/ueTemplateTerrain.js
 async function init(): Promise<void> {
   const container = document.getElementById('canvas-container')!
 
-  const renderer = new WebGPURenderer({ antialias: true })
+  // MSAA disabled when TRAA (Temporal Reprojection Anti-Aliasing) is active
+  const renderer = new WebGPURenderer({ antialias: false })
   renderer.toneMapping = ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.0
   renderer.shadowMap.enabled = true
@@ -60,7 +91,7 @@ async function init(): Promise<void> {
     sphereGeo,
     new MeshStandardNodeMaterial({ color: 0xeae7e1, roughness: 0.9, metalness: 0.0 }),
   )
-  matteSphere.position.set(-3.8, sphereY, 0)
+  matteSphere.position.set(-5.7, sphereY, 0)
   matteSphere.castShadow = true
   matteSphere.receiveShadow = true
   scene.add(matteSphere)
@@ -74,7 +105,7 @@ async function init(): Promise<void> {
       envMapIntensity: 1.2,
     }),
   )
-  mirrorSphere.position.set(0, sphereY, 0)
+  mirrorSphere.position.set(-1.9, sphereY, 0)
   mirrorSphere.castShadow = true
   mirrorSphere.receiveShadow = true
   scene.add(mirrorSphere)
@@ -88,20 +119,120 @@ async function init(): Promise<void> {
       envMapIntensity: 1.1,
     }),
   )
-  satinMetalSphere.position.set(3.8, sphereY, 0)
+  satinMetalSphere.position.set(1.9, sphereY, 0)
   satinMetalSphere.castShadow = true
   satinMetalSphere.receiveShadow = true
   scene.add(satinMetalSphere)
 
-  // WebGPU + TSL Post-Processing: Aerial Perspective (LUT #4, 1:1 physical scale) + restrained HDR Bloom
-  sky.setAtmosphere({ aerialPerspectiveScale: 1.0, aerialPerspectiveMaxDistanceKm: 16 })
+  const glassSphere = new Mesh(
+    sphereGeo,
+    new MeshPhysicalNodeMaterial({
+      color: 0xffffff,
+      roughness: 0.03,
+      metalness: 0.0,
+      transmission: 1.0,
+      ior: 1.5,
+      thickness: 2.4,
+      attenuationColor: 0xeef6ff,
+      attenuationDistance: 12,
+      envMapIntensity: 1.25,
+    }),
+  )
+  glassSphere.position.set(5.7, sphereY, 0)
+  glassSphere.castShadow = true
+  glassSphere.receiveShadow = true
+  scene.add(glassSphere)
+
+  // WebGPU + TSL Post-Processing: MRT Scene Pass -> SSGI + SSR -> Aerial Perspective -> TRAA -> Bloom
+  // Pack 5 MRT attachments strictly into WebGPU's 32-byte limit:
+  // output(8B) + normal(8B) + velocity(4B RG16F) + diffuseColor(4B) + metalrough(2B RG8) = 26 bytes.
+  sky.setAtmosphere({
+    aerialPerspectiveScale: 1.0,
+    aerialPerspectiveMaxDistanceKm: 16,
+    groundAlbedo: [0.36, 0.28, 0.2],
+  })
   const postProcessing = new PostProcessing(renderer)
   const scenePass = pass(scene, camera)
+  scenePass.setMRT(
+    mrt({
+      output,
+      diffuseColor,
+      normal: normalView,
+      metalrough: vec2(metalness, roughness),
+      velocity,
+    }),
+  )
+  scenePass.getTexture('normal').type = HalfFloatType
+  scenePass.getTexture('diffuseColor').type = UnsignedByteType
+  const metalRoughTex = scenePass.getTexture('metalrough')
+  metalRoughTex.format = RGFormat
+  metalRoughTex.type = UnsignedByteType
+  const velocityTex = scenePass.getTexture('velocity')
+  velocityTex.format = RGFormat
+  velocityTex.type = HalfFloatType
+
+  const scenePassColor = scenePass.getTextureNode('output')
+  const scenePassDiffuse = scenePass.getTextureNode('diffuseColor')
+  const scenePassDepth = scenePass.getTextureNode('depth')
+  const scenePassNormal = scenePass.getTextureNode('normal')
+  const scenePassMetalRough = scenePass.getTextureNode('metalrough')
+  const scenePassVelocity = scenePass.getTextureNode('velocity')
+  const linearDepthNode = scenePass.getLinearDepthNode()
+
+  // Native Three.js WebGPU SSGI (indirect bounce + sky AO) & SSR (real-time floor reflections)
+  const ssgiPass = ssgi(scenePassColor, scenePassDepth, scenePassNormal, camera)
+  ssgiPass.sliceCount.value = 2
+  ssgiPass.stepCount.value = 10
+  ssgiPass.radius.value = 4.5
+  ssgiPass.aoIntensity.value = 1.0
+  ssgiPass.giIntensity.value = 1.6
+  ssgiPass.useTemporalFiltering = true
+
+  const ssrPass = ssr(
+    scenePassColor,
+    scenePassDepth,
+    scenePassNormal,
+    scenePassMetalRough.r,
+    scenePassMetalRough.g,
+    camera,
+  )
+  ssrPass.maxDistance.value = 28
+  ssrPass.thickness.value = 0.25
+  ssrPass.opacity.value = 1.0
+
+  const uSsgiEnabled = uniform(1.0)
+  const uSsrEnabled = uniform(1.0)
+  let ssgiEnabled = true
+  let ssrEnabled = true
+
   const apHandle = sky.createAerialPerspectiveNode(scenePass)
-  const bloomPass = bloom(apHandle.outputNode, 0.09, 0.45, 1.4)
+  const isGeometry = float(linearDepthNode).lessThan(0.9995)
+
+  // Composite SSGI (AO + indirect bounce) & premultiplied SSR onto finite geometry only.
+  // Note: Three.js SSRNode outputs vec4(reflectColor * opacity * metalness, hitAlpha),
+  // so dielectric surfaces (low metalness) must attenuate base color by metalness * hitAlpha
+  // rather than raw hitAlpha (which would otherwise turn low-metalness floors pitch black).
+  const apRgb = apHandle.outputNode.rgb
+  // Physically, pure metals (metalness = 1) have 0 diffuse albedo; weighting SSGI by
+  // (1 - metalness) and clamping extreme HDR fireflies removes white sparkling noise on metals.
+  const diffuseWeight = float(1.0).sub(scenePassMetalRough.r)
+  const clampedGi = min(ssgiPass.rgb, vec3(1.5))
+  const ssgiRgb = apRgb.mul(ssgiPass.a).add(scenePassDiffuse.rgb.mul(diffuseWeight).mul(clampedGi))
+  const withSsgi = mix(apRgb, ssgiRgb, select(isGeometry, uSsgiEnabled, float(0.0)))
+  // Roughness cutoff (matching UE5 SSR MaxRoughness): skip sharp SSR on matte surfaces (> 0.45)
+  const ssrRoughFade = smoothstep(float(0.45), float(0.22), scenePassMetalRough.g)
+  const ssrHit = ssrPass.a.mul(ssrRoughFade).mul(select(isGeometry, uSsrEnabled, float(0.0)))
+  const withSsr = withSsgi
+    .mul(float(1.0).sub(scenePassMetalRough.r.mul(ssrHit)))
+    .add(ssrPass.rgb.mul(ssrHit))
+  const composedScene = vec4(withSsr, apHandle.outputNode.a)
+  const traaPass = traa(composedScene, scenePassDepth, scenePassVelocity, camera)
+  const traaNode = traaPass as unknown as ReturnType<typeof vec4>
+
+  const bloomPass = bloom(traaNode, 0.09, 0.45, 1.4)
   let bloomEnabled = true
   let apEnabled = true
-  postProcessing.outputNode = apHandle.outputNode.add(bloomPass)
+  postProcessing.outputNode = add(traaNode, bloomPass)
 
   // Shared twilight glassmorphism UI + debug folders
   createTitleOverlay({
@@ -117,7 +248,30 @@ async function init(): Promise<void> {
     maxAltitudeKm: 45,
   })
 
-  const postFolder = panel.addFolder('后处理与空气透视', { collapsed: true })
+  const postFolder = panel.addFolder('后处理与画面增强', { collapsed: true })
+  postFolder.addToggle({
+    title: '全局光照与遮蔽 (SSGI + AO)',
+    description: '屏幕空间间接光反弹与球底天光遮蔽',
+    active: ssgiEnabled,
+    activeLabel: '开启',
+    inactiveLabel: '关闭',
+    onChange: (active) => {
+      ssgiEnabled = active
+      uSsgiEnabled.value = active ? 1.0 : 0.0
+    },
+  })
+  postFolder.addToggle({
+    title: '屏幕空间反射 (SSR)',
+    description: '金属球与光滑表面实时反射地面与远山',
+    active: ssrEnabled,
+    activeLabel: '开启',
+    inactiveLabel: '关闭',
+    onChange: (active) => {
+      ssrEnabled = active
+      uSsrEnabled.value = active ? 1.0 : 0.0
+    },
+  })
+  postFolder.addDivider()
   postFolder.addToggle({
     title: '空气透视 (Aerial Perspective)',
     description: 'Hillaire 第 4 张 32³ Froxel LUT',
