@@ -36,7 +36,11 @@ import {
   vec4,
 } from 'three/tsl'
 import { BSC5_STAR_CATALOG_BASE64, BSC5_STAR_COUNT } from '../assets/starCatalogData.js'
-import { type AtmosphereUniforms, PI } from '../shaders/atmosphere/atmosphereCommon.js'
+import {
+  type AtmosphereUniforms,
+  PI,
+  computeSkyFogTransmittance,
+} from '../shaders/atmosphere/atmosphereCommon.js'
 
 const DEG2RAD = Math.PI / 180
 const AXIS_X = new Vector3(1, 0, 0)
@@ -266,10 +270,12 @@ export class StarfieldMesh extends Mesh<InstancedBufferGeometry, MeshBasicNodeMa
         pow(max(cosMoon, float(0.0)), float(10.0)).mul(0.7).mul(moonIllum).mul(u.moonIntensity),
       )
 
+      const skyFogTrans = computeSkyFogTransmittance(starDir.y, u.fog)
       const vis = nightFactor
         .mul(aboveHorizon)
         .mul(outsideMoon)
         .mul(clamp(moonWashout, float(0.22), float(1.0)))
+        .mul(skyFogTrans)
         .mul(u.starIntensity)
 
       return vStarColor.mul(vStarBrightness).mul(psf).mul(vis).mul(u.exposure)

@@ -31,6 +31,7 @@ import type { AtmosphereLUTTextures } from '../../passes/AtmosphereLUTSystem.js'
 import {
   type AtmosphereUniforms,
   PI,
+  computeSkyFogTransmittance,
   raySphereIntersectNearest,
   skyViewLatToV,
   transmittanceParamsToUv,
@@ -98,7 +99,7 @@ export function createSkyDomeMaterial(
       azimuth.add(PI).div(2.0 * PI),
       skyViewLatToV(latitude),
     )
-    const skyRadiance = texture(luts.skyView, skyUv).rgb
+    const skyRadianceRaw = texture(luts.skyView, skyUv).rgb
 
     // Subtle desaturated slate-blue night airglow floor (present in both sky dome and IBL)
     const nightFactor = float(1.0).sub(smoothstep(float(-0.16), float(0.05), sunDir.y))
@@ -109,12 +110,26 @@ export function createSkyDomeMaterial(
       .mul(u.nightBrightness)
 
     if (!includeSunDisk) {
-      // For unshadowed IBL baking, softly compress directional forward-scattered
-      // horizon glare so shadowed surfaces don't glow through mountains, while
-      // preserving the full moonlit deep-blue night sky ambiance.
-      const ambientSky = skyRadiance.div(vec3(1.0).add(skyRadiance.mul(0.65)))
+      // Match UE5 SkyLight capture: preserve crisp vertical sky-vs-ground contrast in DynamicIBL,
+      // while azimuthally isotropizing the directional forward-scattered horizon hotspot as fog
+      // thickens so floors don't reflect a sharp golden sun streak when fog obscures the sun.
+      const fogIso = clamp(u.fog.div(7.5), float(0.0), float(0.9))
+      const oppSky = texture(luts.skyView, vec2(fract(skyUv.x.add(0.5)), skyUv.y)).rgb
+      const sideSky = texture(luts.skyView, vec2(fract(skyUv.x.add(0.25)), skyUv.y)).rgb
+      const azimAvg = skyRadianceRaw.add(oppSky).add(sideSky).div(3.0)
+      const iblSky = mix(skyRadianceRaw, azimAvg, fogIso)
+      const ambientSky = iblSky.div(vec3(1.0).add(iblSky.mul(0.65)))
       return ambientSky.add(nightAmbient).mul(u.exposure)
     }
+
+    // Analytical exponential height fog veil on visual sky dome (attenuates sun/moon/stars
+    // and blends sky into milky horizon fog color when u.fog > 0, matching UE5 UDS Fog)
+    const skyFogTrans = computeSkyFogTransmittance(viewDir.y, u.fog)
+    const horizonUv = vec2(skyUv.x, skyViewLatToV(float(0.045)))
+    const horizonColor = texture(luts.skyView, horizonUv).rgb
+    const fogLuma = dot(horizonColor, vec3(0.2126, 0.7152, 0.0722))
+    const fogScatterColor = mix(horizonColor, vec3(fogLuma), float(0.28)).mul(1.06)
+    const skyRadiance = mix(fogScatterColor, skyRadianceRaw, skyFogTrans)
 
     // 2. Physically-attenuated 3-layer sun (limb-darkened disk + inner corona + soft Mie halo)
     const origin = vec3(0.0, u.planetRadius.add(u.cameraAltitude), 0.0)
@@ -281,11 +296,11 @@ export function createSkyDomeMaterial(
     )
 
     return skyRadiance
-      .add(sunRadiance)
-      .add(moonDiskRadiance)
-      .add(moonCoronaRadiance)
-      .add(nightAmbient)
-      .add(milkyWay)
+      .add(sunRadiance.mul(skyFogTrans))
+      .add(moonDiskRadiance.mul(skyFogTrans))
+      .add(moonCoronaRadiance.mul(skyFogTrans))
+      .add(nightAmbient.mul(skyFogTrans))
+      .add(milkyWay.mul(skyFogTrans))
       .mul(u.exposure)
   })
 

@@ -26,6 +26,8 @@ export interface LunarPosition {
 export interface AtmosphereParams {
   /** Atmospheric turbidity / aerosol haze multiplier (1.0 = crisp, 2.0 = standard, 6.0 = hazy). */
   turbidity: number
+  /** UDS-style exponential height fog & atmospheric veil density [0, 10] (0 = clear, 8-10 = dense fog obscuring sun/moon). */
+  fog: number
   /** Rayleigh scattering density multiplier (1.0 = Earth standard). */
   rayleigh: number
   /** Mie scattering coefficient multiplier (default 0.004, scaled by turbidity). */

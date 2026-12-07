@@ -15,6 +15,7 @@ export const EARTH_OZONE_WIDTH_KM = 15.0
 
 export const DEFAULT_ATMOSPHERE_PARAMS: Readonly<AtmosphereParams> = Object.freeze({
   turbidity: 1.5,
+  fog: 0.0,
   rayleigh: 1.0,
   mieCoefficient: 0.004,
   mieDirectionalG: 0.8,
@@ -119,17 +120,26 @@ export function sampleSkyLighting(
   const twilightFactor = smoothstep(-0.18, 0.08, sinElev)
   const nightBrightness = Math.max(0.05, params.nightBrightness ?? 1.0)
   const moonIntensity = Math.max(0, params.moonIntensity ?? 1.0)
+  const fogAmount = Math.max(0, params.fog ?? 0)
+  const fogVerticalTau = 0.26 * fogAmount * 0.85
+  let fogScatteredRatio = 0
 
   if (sinElev >= -0.03) {
     const trans = computeSolarTransmittance(solarElevation, params, tempTransmittance)
     const maxCh = Math.max(trans.r, trans.g, trans.b, 1e-4)
     target.sunColor.setRGB(trans.r / maxCh, trans.g / maxCh, trans.b / maxCh)
     const sunFade = smoothstep(-0.03, 0.02, sinElev)
-    target.sunIntensity = (0.12 + 3.1 * maxCh * (0.35 + 0.65 * dayFactor)) * sunFade
+    const fogBeamTrans = Math.exp(-fogVerticalTau / Math.max(sinElev, 0.14))
+    fogScatteredRatio = 1 - fogBeamTrans
+    const fogAtten = 0.16 + 0.84 * fogBeamTrans
+    target.sunIntensity = (0.12 + 3.1 * maxCh * (0.35 + 0.65 * dayFactor)) * sunFade * fogAtten
   } else {
     const moonElevFade = smoothstep(-0.04, 0.22, Math.sin(lunarElevation))
     const moonPhaseGain = 0.28 + 0.72 * Math.max(0, Math.min(1, lunarIllumination))
     const nightFade = smoothstep(-0.03, -0.1, sinElev)
+    const fogBeamTrans = Math.exp(-fogVerticalTau / Math.max(Math.sin(lunarElevation), 0.14))
+    fogScatteredRatio = 1 - fogBeamTrans
+    const fogAtten = 0.18 + 0.82 * fogBeamTrans
     // Cool silver-blue Purkinje moonlight slightly warmed near horizon
     const moonTrans = computeSolarTransmittance(Math.max(0.02, lunarElevation), params, tempTransmittance)
     const maxM = Math.max(moonTrans.r, moonTrans.g, moonTrans.b, 1e-4)
@@ -138,7 +148,8 @@ export function sampleSkyLighting(
       NIGHT_MOON_COLOR.g * (0.88 + 0.12 * (moonTrans.g / maxM)),
       NIGHT_MOON_COLOR.b * (0.9 + 0.1 * (moonTrans.b / maxM)),
     )
-    target.sunIntensity = 0.55 * nightFade * moonElevFade * moonPhaseGain * moonIntensity * nightBrightness
+    target.sunIntensity =
+      0.55 * nightFade * moonElevFade * moonPhaseGain * moonIntensity * nightBrightness * fogAtten
   }
 
   if (sinElev >= 0) {
@@ -148,7 +159,9 @@ export function sampleSkyLighting(
   }
 
   target.groundColor.copy(NIGHT_GROUND_COLOR).lerp(DAY_GROUND_COLOR, twilightFactor)
-  target.hemisphereIntensity = (0.36 * nightBrightness) * (1 - dayFactor) + 0.98 * dayFactor
+  // Energy-conserving direct-to-diffuse transfer: light scattered out of direct beam boosts sky fill
+  const fogDiffuseBoost = 1 + fogScatteredRatio * 0.45 * (0.3 + 0.7 * dayFactor)
+  target.hemisphereIntensity = ((0.36 * nightBrightness) * (1 - dayFactor) + 0.98 * dayFactor) * fogDiffuseBoost
 
   return target
 }

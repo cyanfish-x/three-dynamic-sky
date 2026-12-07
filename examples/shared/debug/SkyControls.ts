@@ -64,6 +64,7 @@ export function attachSkyControls(
   let autoCycle = false
 
   let timeSlider!: ReturnType<typeof folder.addSlider>
+  let fogSlider!: ReturnType<typeof folder.addSlider>
   let turbiditySlider!: ReturnType<typeof folder.addSlider>
   let rayleighSlider!: ReturnType<typeof folder.addSlider>
   let ozoneSlider!: ReturnType<typeof folder.addSlider>
@@ -80,6 +81,7 @@ export function attachSkyControls(
     sky.applyPreset(presetName)
     const next = sky.getState()
     timeSlider.setValue(next.timeOfDay)
+    fogSlider.setValue(next.atmosphere.fog)
     turbiditySlider.setValue(next.atmosphere.turbidity)
     rayleighSlider.setValue(next.atmosphere.rayleigh)
     ozoneSlider.setValue(next.atmosphere.ozone)
@@ -103,6 +105,16 @@ export function attachSkyControls(
     value: initialState.timeOfDay,
     format: formatHours,
     onChange: (v) => sky.setTimeOfDay(v),
+  })
+
+  fogSlider = folder.addSlider({
+    label: '场景雾度',
+    min: 0.0,
+    max: 10.0,
+    step: 0.05,
+    value: initialState.atmosphere.fog,
+    format: (v) => v.toFixed(2),
+    onChange: (v) => sky.setAtmosphere({ fog: v }),
   })
 
   turbiditySlider = folder.addSlider({

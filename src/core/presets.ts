@@ -82,6 +82,7 @@ export const SKY_PRESETS: Readonly<Record<SkyPresetName, SkyPreset>> = Object.fr
     timeOfDay: 9.5,
     atmosphere: {
       turbidity: 5.5,
+      fog: 2.6,
       rayleigh: 1.0,
       mieCoefficient: 0.011,
       mieDirectionalG: 0.74,

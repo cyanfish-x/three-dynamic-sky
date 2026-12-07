@@ -1,7 +1,10 @@
 import type { Texture } from 'three'
 import {
   Fn,
+  atan,
   clamp,
+  dot,
+  exp,
   float,
   floor,
   fract,
@@ -15,6 +18,7 @@ import {
   texture,
   uniform,
   vec2,
+  vec3,
   vec4,
 } from 'three/tsl'
 import {
@@ -22,7 +26,12 @@ import {
   AP_SLICE_SIZE,
   type FrustumCornerUniforms,
 } from '../../passes/AerialPerspectiveLUTPass.js'
-import type { AtmosphereUniforms } from './atmosphereCommon.js'
+import {
+  type AtmosphereUniforms,
+  PI,
+  computeSegmentFogOpticalDepth,
+  skyViewLatToV,
+} from './atmosphereCommon.js'
 
 export interface AerialPerspectivePassLike {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -51,6 +60,7 @@ export function createAerialPerspectiveNode(
   u: AtmosphereUniforms,
   apTexture: Texture,
   frustum: FrustumCornerUniforms,
+  skyViewTexture?: Texture,
 ): AerialPerspectiveNodeHandle {
   const uEnabled = uniform(1.0)
 
@@ -112,7 +122,23 @@ export function createAerialPerspectiveNode(
 
     const inScatter = apFinal.rgb.mul(u.exposure)
     const trans = clamp(apFinal.a, float(0.0), float(1.0))
-    const compositedRgb = baseColor.rgb.mul(trans).add(inScatter)
+
+    // Analytical exponential height fog integrated beyond a UE5-style 35m start distance
+    // so foreground objects stay crisp and never turn milky grey
+    const viewDir = rayVec.div(max(rayLenFactor, float(1e-4)))
+    const fogDistKm = max(rayDistKm.sub(0.035), float(0.0))
+    const fogTau = computeSegmentFogOpticalDepth(fogDistKm, viewDir.y, u.fog)
+    const fogTrans = exp(fogTau.negate())
+
+    // Sample sky-synchronized horizon fog color from SkyViewLUT (zero hardcoded day/night colors)
+    const fogAzimuth = atan(viewDir.x, viewDir.z.negate())
+    const fogUv = vec2(fogAzimuth.add(PI).div(2.0 * PI), skyViewLatToV(float(0.045)))
+    const fogHorizon = skyViewTexture ? texture(skyViewTexture, fogUv).rgb : apFinal.rgb
+    const fogLuma = dot(fogHorizon, vec3(0.2126, 0.7152, 0.0722))
+    const fogColor = mix(fogHorizon, vec3(fogLuma), float(0.28)).mul(1.06).mul(u.exposure)
+
+    const apComposited = baseColor.rgb.mul(trans).add(inScatter)
+    const compositedRgb = mix(fogColor, apComposited, fogTrans)
     const finalRgb = mix(baseColor.rgb, compositedRgb, activeWeight)
 
     return vec4(finalRgb, baseColor.a)

@@ -50,6 +50,7 @@ export function createAtmosphereUniforms(
     mieScale: uniform(mieScale),
     mieG: uniform(params.mieDirectionalG),
     ozoneScale: uniform(params.ozone),
+    fog: uniform(params.fog),
     exposure: uniform(params.exposure),
     contrast: uniform(params.contrast),
     saturation: uniform(params.saturation),
@@ -90,6 +91,7 @@ export function syncAtmosphereUniforms(
   u.mieScale.value = mieScale
   u.mieG.value = params.mieDirectionalG
   u.ozoneScale.value = params.ozone
+  u.fog.value = params.fog
   u.exposure.value = params.exposure
   u.contrast.value = params.contrast
   u.saturation.value = params.saturation
@@ -295,4 +297,35 @@ export function applySkyColorGrading(color: any, contrastNode: any, saturationNo
   )
   const luma = dot(contrasted, vec3(0.2126, 0.7152, 0.0722))
   return max(mix(vec3(luma), contrasted, clamp(float(saturationNode), float(0.0), float(2.5))), vec3(0.0))
+}
+
+const FOG_SIGMA_PER_UNIT_KM = 0.26
+const FOG_SCALE_HEIGHT_KM = 0.85
+
+/**
+ * Analytical transmittance along an infinite sky ray through exponential height fog
+ * (used to physically veil the sun, moon, stars, and Milky Way when `fog > 0`).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function computeSkyFogTransmittance(dirY: any, fogNode: any): any {
+  const sigma0 = max(float(fogNode), float(0.0)).mul(FOG_SIGMA_PER_UNIT_KM)
+  const sinElev = max(float(dirY), float(0.035))
+  const tau = sigma0.mul(FOG_SCALE_HEIGHT_KM).div(sinElev)
+  return exp(tau.negate())
+}
+
+/**
+ * Analytical optical depth along a finite ray segment [0, distKm] through
+ * exponential height fog (smoothly matches computeSkyFogTransmittance as distKm -> inf).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function computeSegmentFogOpticalDepth(distKm: any, dirY: any, fogNode: any): any {
+  const sigma0 = max(float(fogNode), float(0.0)).mul(FOG_SIGMA_PER_UNIT_KM)
+  const d = max(float(distKm), float(0.0))
+  const dy = float(dirY)
+  const b = dy.div(FOG_SCALE_HEIGHT_KM)
+  const bd = clamp(b.mul(d), float(-20.0), float(20.0))
+  const nearFlat = abs(bd).lessThan(0.001)
+  const factor = select(nearFlat, d, float(1.0).sub(exp(bd.negate())).div(max(abs(b), float(1e-5))).mul(sign(b)))
+  return max(sigma0.mul(factor), float(0.0))
 }

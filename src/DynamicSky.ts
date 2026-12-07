@@ -44,6 +44,7 @@ const MEDIUM_KEYS: ReadonlySet<keyof AtmosphereParams> = new Set([
 const SKY_VIEW_KEYS: ReadonlySet<keyof AtmosphereParams> = new Set([
   'mieDirectionalG',
   'cameraAltitudeKm',
+  'fog',
   'contrast',
   'saturation',
   'nightBrightness',
@@ -162,6 +163,7 @@ export class DynamicSky extends Group {
       this.lutSystem.uniforms,
       this.lutSystem.textures.aerialPerspective,
       this.lutSystem.frustumUniforms,
+      this.lutSystem.textures.skyView,
     )
   }
 
