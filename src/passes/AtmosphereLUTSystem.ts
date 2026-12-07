@@ -36,8 +36,8 @@ export class AtmosphereLUTSystem {
   private skyViewDirty = true
   private aerialPerspectiveDirty = true
 
-  constructor(sunDirection: Vector3, params: AtmosphereParams) {
-    this.uniforms = createAtmosphereUniforms(sunDirection, params)
+  constructor(sunDirection: Vector3, params: AtmosphereParams, moonDirection?: Vector3) {
+    this.uniforms = createAtmosphereUniforms(sunDirection, params, moonDirection)
     this.transmittancePass = new TransmittanceLUTPass(this.uniforms)
     this.multiScatteringPass = new MultiScatteringLUTPass(
       this.uniforms,
@@ -71,9 +71,14 @@ export class AtmosphereLUTSystem {
   syncUniforms(
     sunDirection: Vector3,
     params: AtmosphereParams,
-    options: { mediumChanged?: boolean; skyViewChanged?: boolean; aerialPerspectiveChanged?: boolean } = {},
+    options: {
+      mediumChanged?: boolean
+      skyViewChanged?: boolean
+      aerialPerspectiveChanged?: boolean
+      moonDirection?: Vector3
+    } = {},
   ): void {
-    syncAtmosphereUniforms(this.uniforms, sunDirection, params)
+    syncAtmosphereUniforms(this.uniforms, sunDirection, params, options.moonDirection)
     if (options.mediumChanged) {
       this.mediumDirty = true
       this.skyViewDirty = true

@@ -4,6 +4,7 @@ import {
   Fn,
   Loop,
   clamp,
+  cos,
   dot,
   float,
   floor,
@@ -15,6 +16,7 @@ import {
   normalize,
   screenUV,
   select,
+  smoothstep,
   texture,
   uniform,
   vec2,
@@ -23,6 +25,7 @@ import {
 } from 'three/tsl'
 import {
   type AtmosphereUniforms,
+  PI,
   expVec3,
   miePhase,
   raySphereIntersectExit,
@@ -113,9 +116,25 @@ export class AerialPerspectiveLUTPass {
       const tMax = min(sliceDistKm, atmoExit)
 
       const sunDir = normalize(u.sunDirection)
+      const moonDir = normalize(u.moonDirection)
       const cosTheta = dot(viewDir, sunDir)
       const phaseR = rayleighPhase(cosTheta)
       const phaseM = miePhase(cosTheta, u.mieG)
+
+      // Dual-light lunar aerial perspective: creates UDS-style layered blue mist on distant mountains at night
+      const cosThetaMoon = dot(viewDir, moonDir)
+      const phaseRMoon = rayleighPhase(cosThetaMoon)
+      const phaseMMoon = miePhase(cosThetaMoon, clamp(u.mieG, float(-0.98), float(0.76)))
+      const nightFade = float(1.0).sub(smoothstep(float(-0.06), float(0.14), sunDir.y))
+      const moonIllum = float(0.5).mul(float(1.0).sub(cos(u.moonPhase.mul(2.0 * PI))))
+      const moonPhaseGain = float(0.28).add(moonIllum.mul(0.72))
+      const moonWeight = nightFade
+        .mul(moonPhaseGain)
+        .mul(u.moonIntensity)
+        .mul(u.nightBrightness)
+        .mul(0.18)
+      const moonTint = vec3(0.44, 0.66, 1.0).mul(moonWeight)
+      const airglowTint = vec3(0.01, 0.022, 0.052).mul(nightFade).mul(u.nightBrightness)
 
       const dt = tMax.div(float(INTEGRATION_STEPS))
       const throughput = vec3(1.0).toVar()
@@ -158,11 +177,43 @@ export class AerialPerspectiveLUTPass {
         const totalScat = medium.rayleighScattering.add(medium.mieScattering)
         const msContribution = multiScatter.mul(totalScat)
 
+        // Lunar in-scattering + airglow floor for moonlit mountain depth
+        const sampleCosMoon = dot(up, moonDir)
+        const moonTransUv = transmittanceParamsToUv(
+          max(sampleR, u.planetRadius.add(0.001)),
+          clamp(sampleCosMoon, float(-1.0), float(1.0)),
+          u.planetRadius,
+          u.atmosphereTopRadius,
+        )
+        const moonTrans = texture(transmittanceTexture, moonTransUv).rgb
+        const moonHitGround = raySphereIntersectNearest(pos, moonDir, u.planetRadius)
+        const moonVis = select(moonHitGround.greaterThanEqual(0.0), float(0.0), float(1.0))
+
+        const moonMsUv = vec2(
+          clamp(sampleCosMoon.mul(0.5).add(0.5), float(0.0), float(1.0)),
+          clamp(sampleAlt.div(max(atmosphereThickness, float(1e-4))), float(0.0), float(1.0)),
+        )
+        const moonMultiScatter = texture(multiScatteringTexture, moonMsUv).rgb
+
+        const moonSingleScatter = medium.rayleighScattering
+          .mul(phaseRMoon)
+          .add(medium.mieScattering.mul(phaseMMoon))
+          .mul(moonTrans)
+          .mul(moonVis)
+        const moonContribution = moonSingleScatter
+          .add(moonMultiScatter.mul(totalScat))
+          .mul(moonTint)
+        const airglowContribution = totalScat.mul(airglowTint)
+
         const sampleTrans = expVec3(medium.extinction.negate().mul(dt))
         const safeExt = max(medium.extinction, vec3(1e-6))
         const stepInt = vec3(1.0).sub(sampleTrans).div(safeExt)
 
-        luminance.addAssign(throughput.mul(singleScatter.add(msContribution)).mul(stepInt))
+        luminance.addAssign(
+          throughput
+            .mul(singleScatter.add(msContribution).add(moonContribution).add(airglowContribution))
+            .mul(stepInt),
+        )
         throughput.mulAssign(sampleTrans)
       })
 

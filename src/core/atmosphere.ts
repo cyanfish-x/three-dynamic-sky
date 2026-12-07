@@ -20,7 +20,12 @@ export const DEFAULT_ATMOSPHERE_PARAMS: Readonly<AtmosphereParams> = Object.free
   mieDirectionalG: 0.8,
   ozone: 1.0,
   exposure: 1.0,
-  starIntensity: 0.85,
+  starIntensity: 0.95,
+  milkyWayIntensity: 0.65,
+  nightBrightness: 1.0,
+  moonPhase: 0.5,
+  moonIntensity: 1.0,
+  moonScale: 1.0,
   planetRadiusKm: 6360,
   atmosphereHeightKm: 100,
   cameraAltitudeKm: 0.1,
@@ -29,12 +34,12 @@ export const DEFAULT_ATMOSPHERE_PARAMS: Readonly<AtmosphereParams> = Object.free
   aerialPerspectiveMaxDistanceKm: 32.0,
 })
 
-const NIGHT_MOON_COLOR = new Color('#7ea2d6')
+const NIGHT_MOON_COLOR = new Color('#96b8f2')
 const DAY_ZENITH_COLOR = new Color('#6fa6e8')
 const TWILIGHT_ZENITH_COLOR = new Color('#293459')
-const NIGHT_ZENITH_COLOR = new Color('#0c1224')
+const NIGHT_ZENITH_COLOR = new Color('#162344')
 const DAY_GROUND_COLOR = new Color('#7a7064')
-const NIGHT_GROUND_COLOR = new Color('#0b0e18')
+const NIGHT_GROUND_COLOR = new Color('#111829')
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)))
@@ -96,6 +101,8 @@ export function sampleSkyLighting(
   solarElevation: number,
   params: AtmosphereParams = DEFAULT_ATMOSPHERE_PARAMS,
   out?: SkyLightSample,
+  lunarElevation = 0.5,
+  lunarIllumination = 1.0,
 ): SkyLightSample {
   const target: SkyLightSample = out ?? {
     sunColor: new Color(),
@@ -108,15 +115,28 @@ export function sampleSkyLighting(
   const sinElev = Math.sin(solarElevation)
   const dayFactor = smoothstep(-0.04, 0.28, sinElev)
   const twilightFactor = smoothstep(-0.18, 0.08, sinElev)
+  const nightBrightness = Math.max(0.05, params.nightBrightness ?? 1.0)
+  const moonIntensity = Math.max(0, params.moonIntensity ?? 1.0)
 
-  if (sinElev >= -0.02) {
+  if (sinElev >= -0.03) {
     const trans = computeSolarTransmittance(solarElevation, params, tempTransmittance)
     const maxCh = Math.max(trans.r, trans.g, trans.b, 1e-4)
     target.sunColor.setRGB(trans.r / maxCh, trans.g / maxCh, trans.b / maxCh)
-    target.sunIntensity = 0.18 + 3.1 * maxCh * (0.35 + 0.65 * dayFactor)
+    const sunFade = smoothstep(-0.03, 0.02, sinElev)
+    target.sunIntensity = (0.12 + 3.1 * maxCh * (0.35 + 0.65 * dayFactor)) * sunFade
   } else {
-    target.sunColor.copy(NIGHT_MOON_COLOR)
-    target.sunIntensity = 0.24 * (1 - twilightFactor)
+    const moonElevFade = smoothstep(-0.04, 0.22, Math.sin(lunarElevation))
+    const moonPhaseGain = 0.28 + 0.72 * Math.max(0, Math.min(1, lunarIllumination))
+    const nightFade = smoothstep(-0.03, -0.1, sinElev)
+    // Cool silver-blue Purkinje moonlight slightly warmed near horizon
+    const moonTrans = computeSolarTransmittance(Math.max(0.02, lunarElevation), params, tempTransmittance)
+    const maxM = Math.max(moonTrans.r, moonTrans.g, moonTrans.b, 1e-4)
+    target.sunColor.setRGB(
+      NIGHT_MOON_COLOR.r * (0.7 + 0.3 * (moonTrans.r / maxM)),
+      NIGHT_MOON_COLOR.g * (0.75 + 0.25 * (moonTrans.g / maxM)),
+      NIGHT_MOON_COLOR.b * (0.8 + 0.2 * (moonTrans.b / maxM)),
+    )
+    target.sunIntensity = 0.58 * nightFade * moonElevFade * moonPhaseGain * moonIntensity * nightBrightness
   }
 
   if (sinElev >= 0) {
@@ -126,7 +146,7 @@ export function sampleSkyLighting(
   }
 
   target.groundColor.copy(NIGHT_GROUND_COLOR).lerp(DAY_GROUND_COLOR, twilightFactor)
-  target.hemisphereIntensity = 0.2 + 0.78 * dayFactor
+  target.hemisphereIntensity = (0.28 * nightBrightness) * (1 - dayFactor) + 0.98 * dayFactor
 
   return target
 }

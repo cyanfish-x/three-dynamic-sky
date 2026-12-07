@@ -1,4 +1,4 @@
-import type { Vector3 } from 'three'
+import type { Texture, Vector3 } from 'three'
 import type { SkyLightRigOptions } from '../lighting/SkyLightRig.js'
 
 export interface SolarPosition {
@@ -8,6 +8,19 @@ export interface SolarPosition {
   azimuth: number
   /** Normalized world-space direction vector pointing toward the sun (Y-up). */
   direction: Vector3
+}
+
+export interface LunarPosition {
+  /** Lunar elevation angle above the horizon in radians (-PI/2 to PI/2). */
+  elevation: number
+  /** Lunar azimuth angle in radians (0 = North, PI/2 = East, PI = South, 3PI/2 = West). */
+  azimuth: number
+  /** Normalized world-space direction vector pointing toward the moon (Y-up). */
+  direction: Vector3
+  /** Lunar phase cycle in [0, 1): 0 = new moon, 0.25 = first quarter, 0.5 = full moon, 0.75 = last quarter. */
+  phase: number
+  /** Fraction of lunar disk illuminated in [0, 1]. */
+  illumination: number
 }
 
 export interface AtmosphereParams {
@@ -25,6 +38,16 @@ export interface AtmosphereParams {
   exposure: number
   /** Night starfield visibility multiplier (0 = off, 1 = default). */
   starIntensity: number
+  /** Procedural Milky Way band intensity at night (0 = off, 0.65 = default). */
+  milkyWayIntensity: number
+  /** UDS-style cinematic night brightness / Purkinje gain multiplier (0.15 = dark realistic, 1.0 = cinematic moonlit). */
+  nightBrightness: number
+  /** Lunar phase cycle in [0, 1): 0 = new moon, 0.25 = first quarter, 0.5 = full moon, 0.75 = last quarter. */
+  moonPhase: number
+  /** Moonlight & lunar atmosphere scattering intensity multiplier (default 1.0). */
+  moonIntensity: number
+  /** Artistic lunar disk angular scale multiplier (1.0 = cinematic UDS default). */
+  moonScale: number
   /** Virtual planet radius in km (Earth = 6360). */
   planetRadiusKm: number
   /** Atmosphere thickness above planet surface in km (Earth = 100). */
@@ -61,6 +84,8 @@ export interface DynamicSkyOptions {
   enableLights?: boolean
   /** Optional configuration forwarded to SkyLightRig (e.g. CSM maxFar / lightMargin for large worlds). */
   lightRig?: SkyLightRigOptions
+  /** Optional custom moon disk texture (defaults to built-in NASA LRO nearside mosaic). */
+  moonTexture?: Texture
   /** Initial atmosphere parameters. */
   atmosphere?: Partial<AtmosphereParams>
 }
@@ -70,5 +95,6 @@ export interface SkyState {
   dayOfYear: number
   latitude: number
   solar: SolarPosition
+  lunar: LunarPosition
   atmosphere: AtmosphereParams
 }

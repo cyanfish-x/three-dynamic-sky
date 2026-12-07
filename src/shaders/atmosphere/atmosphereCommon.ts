@@ -33,10 +33,15 @@ export const INV_FOUR_PI = 1 / (4 * Math.PI)
 export function createAtmosphereUniforms(
   sunDirection: Vector3,
   params: AtmosphereParams,
+  moonDirection?: Vector3,
 ) {
   const mieScale = (params.mieCoefficient / EARTH_MIE_SCATTERING) * Math.max(0.2, params.turbidity * 0.65)
+  const initialMoonDir = moonDirection
+    ? moonDirection.clone()
+    : sunDirection.clone().negate().normalize()
   return {
     sunDirection: uniform(sunDirection.clone()),
+    moonDirection: uniform(initialMoonDir),
     planetRadius: uniform(params.planetRadiusKm),
     atmosphereTopRadius: uniform(params.planetRadiusKm + params.atmosphereHeightKm),
     cameraAltitude: uniform(Math.max(0.005, params.cameraAltitudeKm)),
@@ -46,6 +51,11 @@ export function createAtmosphereUniforms(
     ozoneScale: uniform(params.ozone),
     exposure: uniform(params.exposure),
     starIntensity: uniform(params.starIntensity),
+    milkyWayIntensity: uniform(params.milkyWayIntensity),
+    nightBrightness: uniform(params.nightBrightness),
+    moonPhase: uniform(params.moonPhase),
+    moonIntensity: uniform(params.moonIntensity),
+    moonScale: uniform(params.moonScale),
     groundAlbedo: uniform(
       new Vector3(params.groundAlbedo[0], params.groundAlbedo[1], params.groundAlbedo[2]),
     ),
@@ -55,7 +65,7 @@ export function createAtmosphereUniforms(
 }
 
 /**
- * Shared uniform bag referenced by all 3 Hillaire LUT passes and the sky dome.
+ * Shared uniform bag referenced by all 4 Hillaire LUT passes and the sky dome.
  */
 export type AtmosphereUniforms = ReturnType<typeof createAtmosphereUniforms>
 
@@ -63,9 +73,13 @@ export function syncAtmosphereUniforms(
   u: AtmosphereUniforms,
   sunDirection: Vector3,
   params: AtmosphereParams,
+  moonDirection?: Vector3,
 ): void {
   const mieScale = (params.mieCoefficient / EARTH_MIE_SCATTERING) * Math.max(0.2, params.turbidity * 0.65)
   u.sunDirection.value.copy(sunDirection)
+  if (moonDirection) {
+    u.moonDirection.value.copy(moonDirection)
+  }
   u.planetRadius.value = params.planetRadiusKm
   u.atmosphereTopRadius.value = params.planetRadiusKm + params.atmosphereHeightKm
   u.cameraAltitude.value = Math.max(0.005, params.cameraAltitudeKm)
@@ -75,6 +89,11 @@ export function syncAtmosphereUniforms(
   u.ozoneScale.value = params.ozone
   u.exposure.value = params.exposure
   u.starIntensity.value = params.starIntensity
+  u.milkyWayIntensity.value = params.milkyWayIntensity
+  u.nightBrightness.value = params.nightBrightness
+  u.moonPhase.value = params.moonPhase
+  u.moonIntensity.value = params.moonIntensity
+  u.moonScale.value = params.moonScale
   u.groundAlbedo.value.set(params.groundAlbedo[0], params.groundAlbedo[1], params.groundAlbedo[2])
   u.aerialPerspectiveScale.value = params.aerialPerspectiveScale
   u.aerialPerspectiveMaxDistanceKm.value = params.aerialPerspectiveMaxDistanceKm

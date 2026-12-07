@@ -26,6 +26,18 @@ function formatHours(hours: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 }
 
+function formatMoonPhase(phase: number): string {
+  const p = ((phase % 1) + 1) % 1
+  if (p < 0.06 || p > 0.94) return `新月 ${p.toFixed(2)}`
+  if (p < 0.21) return `蛾眉月 ${p.toFixed(2)}`
+  if (p < 0.29) return `上弦月 ${p.toFixed(2)}`
+  if (p < 0.44) return `盈凸月 ${p.toFixed(2)}`
+  if (p < 0.56) return `满月 ${p.toFixed(2)}`
+  if (p < 0.71) return `亏凸月 ${p.toFixed(2)}`
+  if (p < 0.79) return `下弦月 ${p.toFixed(2)}`
+  return `残月 ${p.toFixed(2)}`
+}
+
 const PRESET_ITEMS: readonly { value: SkyPresetName; label: string }[] = [
   { value: 'dawn', label: '破晓' },
   { value: 'noon', label: '晴午' },
@@ -56,6 +68,11 @@ export function attachSkyControls(
   let rayleighSlider!: ReturnType<typeof folder.addSlider>
   let ozoneSlider!: ReturnType<typeof folder.addSlider>
   let exposureSlider!: ReturnType<typeof folder.addSlider>
+  let nightBrightnessSlider!: ReturnType<typeof folder.addSlider>
+  let moonPhaseSlider!: ReturnType<typeof folder.addSlider>
+  let starIntensitySlider!: ReturnType<typeof folder.addSlider>
+  let milkyWaySlider!: ReturnType<typeof folder.addSlider>
+  let moonScaleSlider!: ReturnType<typeof folder.addSlider>
 
   folder.addPresets('时段预设', PRESET_ITEMS, options.initialPreset ?? 'dawn', (presetName) => {
     sky.applyPreset(presetName)
@@ -65,6 +82,11 @@ export function attachSkyControls(
     rayleighSlider.setValue(next.atmosphere.rayleigh)
     ozoneSlider.setValue(next.atmosphere.ozone)
     exposureSlider.setValue(next.atmosphere.exposure)
+    nightBrightnessSlider.setValue(next.atmosphere.nightBrightness)
+    moonPhaseSlider.setValue(next.atmosphere.moonPhase)
+    starIntensitySlider.setValue(next.atmosphere.starIntensity)
+    milkyWaySlider.setValue(next.atmosphere.milkyWayIntensity)
+    moonScaleSlider.setValue(next.atmosphere.moonScale)
   })
 
   folder.addDivider()
@@ -144,6 +166,58 @@ export function attachSkyControls(
 
   const elevReadout = folder.addReadout('太阳高度角', '0.0°')
   let lastElevText = ''
+
+  const nightFolder = panel.addFolder('夜空与月相', { collapsed: true })
+
+  moonPhaseSlider = nightFolder.addSlider({
+    label: '月相周期',
+    min: 0.0,
+    max: 1.0,
+    step: 0.01,
+    value: initialState.atmosphere.moonPhase,
+    format: formatMoonPhase,
+    onChange: (v) => sky.setAtmosphere({ moonPhase: v }),
+  })
+
+  nightBrightnessSlider = nightFolder.addSlider({
+    label: '夜空亮度',
+    min: 0.1,
+    max: 2.0,
+    step: 0.05,
+    value: initialState.atmosphere.nightBrightness,
+    format: (v) => v.toFixed(2),
+    onChange: (v) => sky.setAtmosphere({ nightBrightness: v }),
+  })
+
+  starIntensitySlider = nightFolder.addSlider({
+    label: '星光强度',
+    min: 0.0,
+    max: 2.0,
+    step: 0.05,
+    value: initialState.atmosphere.starIntensity,
+    format: (v) => v.toFixed(2),
+    onChange: (v) => sky.setAtmosphere({ starIntensity: v }),
+  })
+
+  milkyWaySlider = nightFolder.addSlider({
+    label: '银河强度',
+    min: 0.0,
+    max: 1.5,
+    step: 0.05,
+    value: initialState.atmosphere.milkyWayIntensity,
+    format: (v) => v.toFixed(2),
+    onChange: (v) => sky.setAtmosphere({ milkyWayIntensity: v }),
+  })
+
+  moonScaleSlider = nightFolder.addSlider({
+    label: '月亮大小',
+    min: 0.5,
+    max: 2.5,
+    step: 0.05,
+    value: initialState.atmosphere.moonScale,
+    format: (v) => `${v.toFixed(2)}×`,
+    onChange: (v) => sky.setAtmosphere({ moonScale: v }),
+  })
 
   return {
     tick(dtSeconds: number): void {

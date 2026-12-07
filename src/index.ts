@@ -2,7 +2,12 @@ export { DynamicSky } from './DynamicSky.js'
 export { DynamicIBL } from './lighting/DynamicIBL.js'
 export { SkyLightRig } from './lighting/SkyLightRig.js'
 export type { CSMShadowOptions, SkyLightRigOptions } from './lighting/SkyLightRig.js'
-export { computeSolarPosition, normalizeTimeOfDay } from './core/ephemeris.js'
+export {
+  computeLunarPosition,
+  computeSolarPosition,
+  normalizeMoonPhase,
+  normalizeTimeOfDay,
+} from './core/ephemeris.js'
 export {
   DEFAULT_ATMOSPHERE_PARAMS,
   computeSolarTransmittance,
@@ -22,10 +27,13 @@ export type {
   AerialPerspectiveNodeHandle,
   AerialPerspectivePassLike,
 } from './shaders/atmosphere/aerialPerspectiveNode.js'
+export { createDefaultMoonTexture } from './assets/moonTexture.js'
 export { createSkyDomeMaterial } from './shaders/atmosphere/skyDomeNode.js'
+export type { SkyDomeMaterialOptions } from './shaders/atmosphere/skyDomeNode.js'
 export type {
   AtmosphereParams,
   DynamicSkyOptions,
+  LunarPosition,
   SkyPreset,
   SkyPresetName,
   SkyState,

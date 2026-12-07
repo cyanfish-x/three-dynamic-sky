@@ -1,7 +1,7 @@
 import { DirectionalLight, Group, HemisphereLight, Vector3 } from 'three'
 import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js'
 import { DEFAULT_ATMOSPHERE_PARAMS, sampleSkyLighting, type SkyLightSample } from '../core/atmosphere.js'
-import type { AtmosphereParams, SolarPosition } from '../types/sky.js'
+import type { AtmosphereParams, LunarPosition, SolarPosition } from '../types/sky.js'
 
 export interface CSMShadowOptions {
   /** Number of shadow cascades (2–4). Defaults to 4. */
@@ -139,12 +139,24 @@ export class SkyLightRig extends Group {
     return this
   }
 
-  updateFromSolar(solar: SolarPosition, atmosphere: AtmosphereParams = DEFAULT_ATMOSPHERE_PARAMS): void {
-    const sample = sampleSkyLighting(solar.elevation, atmosphere, this.sampleCache)
+  updateFromSolar(
+    solar: SolarPosition,
+    atmosphere: AtmosphereParams = DEFAULT_ATMOSPHERE_PARAMS,
+    lunar?: LunarPosition,
+  ): void {
+    const sample = sampleSkyLighting(
+      solar.elevation,
+      atmosphere,
+      this.sampleCache,
+      lunar?.elevation,
+      lunar?.illumination,
+    )
 
-    // When sun is below horizon, place cool moonlight opposite-high so night scenes stay legible
-    if (solar.direction.y >= -0.02) {
+    // When sun is below horizon, smoothly switch directional shadow caster to actual moon direction
+    if (solar.direction.y >= -0.03) {
       this.tempDir.copy(solar.direction)
+    } else if (lunar && lunar.direction.y > 0.04) {
+      this.tempDir.copy(lunar.direction)
     } else {
       this.tempDir.set(-solar.direction.x, Math.max(0.25, -solar.direction.y), -solar.direction.z).normalize()
     }

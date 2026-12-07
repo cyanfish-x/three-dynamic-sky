@@ -13,6 +13,7 @@ import {
   screenUV,
   select,
   sin,
+  smoothstep,
   texture,
   vec2,
   vec3,
@@ -68,6 +69,7 @@ export class SkyViewLUTPass {
       )
 
       const sunDir = normalize(u.sunDirection)
+      const moonDir = normalize(u.moonDirection)
       const origin = vec3(0.0, u.planetRadius.add(u.cameraAltitude), 0.0)
 
       const groundHit = raySphereIntersectNearest(origin, viewDir, u.planetRadius)
@@ -78,6 +80,21 @@ export class SkyViewLUTPass {
       const cosTheta = dot(viewDir, sunDir)
       const phaseR = rayleighPhase(cosTheta)
       const phaseM = miePhase(cosTheta, u.mieG)
+
+      // Dual-light atmosphere: moonlight scattering & Purkinje blue-silver shift at night
+      const cosThetaMoon = dot(viewDir, moonDir)
+      const phaseRMoon = rayleighPhase(cosThetaMoon)
+      const phaseMMoon = miePhase(cosThetaMoon, clamp(u.mieG, float(-0.98), float(0.76)))
+      const nightFade = float(1.0).sub(smoothstep(float(-0.06), float(0.14), sunDir.y))
+      const moonIllum = float(0.5).mul(float(1.0).sub(cos(u.moonPhase.mul(2.0 * PI))))
+      const moonPhaseGain = float(0.28).add(moonIllum.mul(0.72))
+      const moonWeight = nightFade
+        .mul(moonPhaseGain)
+        .mul(u.moonIntensity)
+        .mul(u.nightBrightness)
+        .mul(0.16)
+      const moonTint = vec3(0.46, 0.68, 1.0).mul(moonWeight)
+      const airglowTint = vec3(0.008, 0.019, 0.048).mul(nightFade).mul(u.nightBrightness)
 
       const throughput = vec3(1.0).toVar()
       const luminance = vec3(0.0).toVar()
@@ -104,11 +121,11 @@ export class SkyViewLUTPass {
         const transUv = transmittanceParamsToUv(sampleR, sampleCosSun, u.planetRadius, u.atmosphereTopRadius)
         const sunTrans = texture(transmittanceTexture, transUv).rgb
 
-        // Earth shadow check
+        // Earth shadow check (sun)
         const sunHitGround = raySphereIntersectNearest(pos, sunDir, u.planetRadius)
         const visibility = select(sunHitGround.greaterThanEqual(0.0), float(0.0), float(1.0))
 
-        // Multi-scattering lookup
+        // Multi-scattering lookup (sun)
         const msUv = vec2(
           clamp(sampleCosSun.mul(0.5).add(0.5), float(0.0), float(1.0)),
           clamp(sampleAlt.div(atmosphereThickness), float(0.0), float(1.0)),
@@ -124,11 +141,43 @@ export class SkyViewLUTPass {
         const totalScat = medium.rayleighScattering.add(medium.mieScattering)
         const msContribution = multiScatter.mul(totalScat)
 
+        // Second atmosphere light: moonlight single + multi-scattering + subtle airglow
+        const sampleCosMoon = dot(up, moonDir)
+        const moonTransUv = transmittanceParamsToUv(
+          sampleR,
+          clamp(sampleCosMoon, float(-1.0), float(1.0)),
+          u.planetRadius,
+          u.atmosphereTopRadius,
+        )
+        const moonTrans = texture(transmittanceTexture, moonTransUv).rgb
+        const moonHitGround = raySphereIntersectNearest(pos, moonDir, u.planetRadius)
+        const moonVis = select(moonHitGround.greaterThanEqual(0.0), float(0.0), float(1.0))
+
+        const moonMsUv = vec2(
+          clamp(sampleCosMoon.mul(0.5).add(0.5), float(0.0), float(1.0)),
+          clamp(sampleAlt.div(atmosphereThickness), float(0.0), float(1.0)),
+        )
+        const moonMultiScatter = texture(multiScatteringTexture, moonMsUv).rgb
+
+        const moonSingleScatter = medium.rayleighScattering
+          .mul(phaseRMoon)
+          .add(medium.mieScattering.mul(phaseMMoon))
+          .mul(moonTrans)
+          .mul(moonVis)
+        const moonContribution = moonSingleScatter
+          .add(moonMultiScatter.mul(totalScat))
+          .mul(moonTint)
+        const airglowContribution = totalScat.mul(airglowTint)
+
         const sampleTrans = expVec3(medium.extinction.negate().mul(dt))
         const safeExt = max(medium.extinction, vec3(1e-6))
         const stepInt = vec3(1.0).sub(sampleTrans).div(safeExt)
 
-        luminance.addAssign(throughput.mul(singleScatter.add(msContribution)).mul(stepInt))
+        luminance.addAssign(
+          throughput
+            .mul(singleScatter.add(msContribution).add(moonContribution).add(airglowContribution))
+            .mul(stepInt),
+        )
         throughput.mulAssign(sampleTrans)
       })
 
@@ -147,10 +196,31 @@ export class SkyViewLUTPass {
       const groundMsUv = vec2(clamp(groundCosSun.mul(0.5).add(0.5), float(0.0), float(1.0)), float(0.0))
       const groundMs = texture(multiScatteringTexture, groundMsUv).rgb
 
-      // Combine direct sunlight + multi-scattered sky irradiance reflected by groundAlbedo
+      // Lunar ground bounce so lower hemisphere IBL stays deep indigo instead of pitch black
+      const groundCosMoon = dot(hitNormal, moonDir)
+      const nDotMoon = max(groundCosMoon, float(0.0))
+      const groundMoonTransUv = transmittanceParamsToUv(
+        u.planetRadius,
+        clamp(groundCosMoon, float(-1.0), float(1.0)),
+        u.planetRadius,
+        u.atmosphereTopRadius,
+      )
+      const groundMoonTrans = texture(transmittanceTexture, groundMoonTransUv).rgb
+      const groundMoonMsUv = vec2(clamp(groundCosMoon.mul(0.5).add(0.5), float(0.0), float(1.0)), float(0.0))
+      const groundMoonMs = texture(multiScatteringTexture, groundMoonMsUv).rgb
+      const groundMoonBounce = groundMoonTrans
+        .mul(nDotMoon)
+        .div(PI)
+        .add(groundMoonMs.mul(1.8))
+        .mul(moonTint)
+        .add(airglowTint.mul(0.35))
+
+      // Combine direct sunlight + multi-scattered sky irradiance + night moonlight reflected by groundAlbedo
       const groundDirect = groundSunTrans.mul(nDotL).div(PI)
       const groundIndirect = groundMs.mul(1.8)
-      const groundRadiance = throughput.mul(u.groundAlbedo).mul(groundDirect.add(groundIndirect))
+      const groundRadiance = throughput
+        .mul(u.groundAlbedo)
+        .mul(groundDirect.add(groundIndirect).add(groundMoonBounce))
       luminance.addAssign(select(hitGround, groundRadiance, vec3(0.0)))
 
       return luminance.mul(SOLAR_ILLUMINANCE)

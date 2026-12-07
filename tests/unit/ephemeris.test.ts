@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { computeSolarPosition, normalizeTimeOfDay } from 'three-dynamic-sky'
+import {
+  computeLunarPosition,
+  computeSolarPosition,
+  normalizeMoonPhase,
+  normalizeTimeOfDay,
+} from 'three-dynamic-sky'
 
 describe('ephemeris', () => {
   it('normalizes time-of-day into [0, 24)', () => {
@@ -28,5 +33,19 @@ describe('ephemeris', () => {
 
     expect(morning.direction.x).toBeGreaterThan(0)
     expect(afternoon.direction.x).toBeLessThan(0)
+  })
+
+  it('normalizes moon phase into [0, 1) and computes full moon above horizon at night', () => {
+    expect(normalizeMoonPhase(0)).toBe(0)
+    expect(normalizeMoonPhase(1)).toBe(0)
+    expect(normalizeMoonPhase(-0.25)).toBeCloseTo(0.75, 6)
+
+    const fullNight = computeLunarPosition(22.5, 172, 27.7, 0.5)
+    expect(fullNight.elevation).toBeGreaterThan(0.3)
+    expect(fullNight.illumination).toBeCloseTo(1, 5)
+    expect(fullNight.direction.length()).toBeCloseTo(1, 5)
+
+    const newMoon = computeLunarPosition(22.5, 172, 27.7, 0.0)
+    expect(newMoon.illumination).toBeCloseTo(0, 5)
   })
 })

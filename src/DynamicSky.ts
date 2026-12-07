@@ -8,8 +8,9 @@ import {
   Vector3,
 } from 'three'
 import type { MeshBasicNodeMaterial, WebGPURenderer } from 'three/webgpu'
+import { createDefaultMoonTexture } from './assets/moonTexture.js'
 import { DEFAULT_ATMOSPHERE_PARAMS } from './core/atmosphere.js'
-import { computeSolarPosition, normalizeTimeOfDay } from './core/ephemeris.js'
+import { computeLunarPosition, computeSolarPosition, normalizeTimeOfDay } from './core/ephemeris.js'
 import { SKY_PRESETS } from './core/presets.js'
 import { DynamicIBL } from './lighting/DynamicIBL.js'
 import { SkyLightRig } from './lighting/SkyLightRig.js'
@@ -23,6 +24,7 @@ import { createSkyDomeMaterial } from './shaders/atmosphere/skyDomeNode.js'
 import type {
   AtmosphereParams,
   DynamicSkyOptions,
+  LunarPosition,
   SkyPresetName,
   SkyState,
   SolarPosition,
@@ -41,6 +43,9 @@ const MEDIUM_KEYS: ReadonlySet<keyof AtmosphereParams> = new Set([
 const SKY_VIEW_KEYS: ReadonlySet<keyof AtmosphereParams> = new Set([
   'mieDirectionalG',
   'cameraAltitudeKm',
+  'nightBrightness',
+  'moonPhase',
+  'moonIntensity',
 ])
 
 const AP_ONLY_KEYS: ReadonlySet<keyof AtmosphereParams> = new Set([
@@ -60,15 +65,18 @@ export class DynamicSky extends Group {
   private readonly domeGeometry: SphereGeometry
   private readonly domeMaterial: MeshBasicNodeMaterial
   private readonly iblMaterial: MeshBasicNodeMaterial
+  private readonly ownedMoonTexture: Texture | null
   private readonly lutSystem: AtmosphereLUTSystem
   private readonly ibl: DynamicIBL
   private readonly sunDirection = new Vector3(0, 1, 0)
+  private readonly moonDirection = new Vector3(0, 1, 0)
   private iblDirty = true
 
   private timeOfDay: number
   private dayOfYear: number
   private latitude: number
   private solar: SolarPosition
+  private lunar: LunarPosition
   private readonly atmosphere: AtmosphereParams
 
   constructor(options: DynamicSkyOptions = {}) {
@@ -84,13 +92,23 @@ export class DynamicSky extends Group {
     }
 
     this.solar = computeSolarPosition(this.timeOfDay, this.dayOfYear, this.latitude, this.sunDirection)
+    this.lunar = computeLunarPosition(
+      this.timeOfDay,
+      this.dayOfYear,
+      this.latitude,
+      this.atmosphere.moonPhase,
+      this.moonDirection,
+    )
 
-    this.lutSystem = new AtmosphereLUTSystem(this.sunDirection, this.atmosphere)
+    this.lutSystem = new AtmosphereLUTSystem(this.sunDirection, this.atmosphere, this.moonDirection)
 
     const domeRadius = options.domeRadius ?? 4500
     this.domeGeometry = new SphereGeometry(domeRadius, 64, 32)
+    this.ownedMoonTexture = options.moonTexture ? null : createDefaultMoonTexture()
+    const moonTexture = options.moonTexture ?? this.ownedMoonTexture!
     this.domeMaterial = createSkyDomeMaterial(this.lutSystem.uniforms, this.lutSystem.textures, {
       includeSunDisk: true,
+      moonTexture,
     })
     this.iblMaterial = createSkyDomeMaterial(this.lutSystem.uniforms, this.lutSystem.textures, {
       includeSunDisk: false,
@@ -187,19 +205,30 @@ export class DynamicSky extends Group {
     let mediumChanged = false
     let skyViewChanged = false
     let aerialPerspectiveChanged = false
+    const moonPhaseChanged = params.moonPhase !== undefined
     for (const key of Object.keys(params) as (keyof AtmosphereParams)[]) {
       if (MEDIUM_KEYS.has(key)) mediumChanged = true
       if (SKY_VIEW_KEYS.has(key)) skyViewChanged = true
       if (AP_ONLY_KEYS.has(key)) aerialPerspectiveChanged = true
     }
     Object.assign(this.atmosphere, params)
+    if (moonPhaseChanged) {
+      this.lunar = computeLunarPosition(
+        this.timeOfDay,
+        this.dayOfYear,
+        this.latitude,
+        this.atmosphere.moonPhase,
+        this.moonDirection,
+      )
+    }
     this.lutSystem.syncUniforms(this.sunDirection, this.atmosphere, {
       mediumChanged,
       skyViewChanged,
       aerialPerspectiveChanged,
+      moonDirection: this.moonDirection,
     })
-    if (mediumChanged) {
-      this.lightRig?.updateFromSolar(this.solar, this.atmosphere)
+    if (mediumChanged || skyViewChanged) {
+      this.lightRig?.updateFromSolar(this.solar, this.atmosphere, this.lunar)
     }
     return this
   }
@@ -235,6 +264,13 @@ export class DynamicSky extends Group {
   }
 
   /**
+   * Current lunar elevation in radians (zero-allocation hot-path getter).
+   */
+  get lunarElevation(): number {
+    return this.lunar.elevation
+  }
+
+  /**
    * Current local solar time in hours [0, 24) (zero-allocation hot-path getter).
    */
   get currentTimeOfDay(): number {
@@ -251,6 +287,13 @@ export class DynamicSky extends Group {
         azimuth: this.solar.azimuth,
         direction: this.solar.direction.clone(),
       },
+      lunar: {
+        elevation: this.lunar.elevation,
+        azimuth: this.lunar.azimuth,
+        direction: this.lunar.direction.clone(),
+        phase: this.lunar.phase,
+        illumination: this.lunar.illumination,
+      },
       atmosphere: { ...this.atmosphere },
     }
   }
@@ -259,6 +302,7 @@ export class DynamicSky extends Group {
     this.domeGeometry.dispose()
     this.domeMaterial.dispose()
     this.iblMaterial.dispose()
+    this.ownedMoonTexture?.dispose()
     this.lutSystem.dispose()
     this.ibl.dispose()
     this.lightRig?.dispose()
@@ -266,11 +310,19 @@ export class DynamicSky extends Group {
 
   private syncState(mediumChanged: boolean): void {
     this.solar = computeSolarPosition(this.timeOfDay, this.dayOfYear, this.latitude, this.sunDirection)
+    this.lunar = computeLunarPosition(
+      this.timeOfDay,
+      this.dayOfYear,
+      this.latitude,
+      this.atmosphere.moonPhase,
+      this.moonDirection,
+    )
     this.lutSystem.syncUniforms(this.sunDirection, this.atmosphere, {
       mediumChanged,
       skyViewChanged: true,
       aerialPerspectiveChanged: true,
+      moonDirection: this.moonDirection,
     })
-    this.lightRig?.updateFromSolar(this.solar, this.atmosphere)
+    this.lightRig?.updateFromSolar(this.solar, this.atmosphere, this.lunar)
   }
 }
