@@ -227,6 +227,38 @@ async function init(): Promise<void> {
     .add(ssrPass.rgb.mul(ssrHit))
   const composedScene = vec4(withSsr, apHandle.outputNode.a)
   const traaPass = traa(composedScene, scenePassDepth, scenePassVelocity, camera)
+
+  // Three.js r184's camera.setViewOffset() breaks CSM shadow rendering in WebGPU;
+  // apply the exact same Halton subpixel jitter directly to projectionMatrix[8/9]
+  // while keeping unjittered projection matrices synced for VelocityNode.
+  const halton = (idx: number, base: number) => {
+    let f = 1
+    let r = 0
+    let i = idx
+    while (i > 0) {
+      f /= base
+      r += f * (i % base)
+      i = Math.floor(i / base)
+    }
+    return r
+  }
+  const haltonOffsets = Array.from({ length: 32 }, (_, i) => [halton(i + 1, 2), halton(i + 1, 3)])
+  const traaInternal = traaPass as unknown as {
+    setViewOffset: (w: number, h: number) => void
+    _originalProjectionMatrix: typeof camera.projectionMatrix
+    _velocityNode: { setProjectionMatrix: (m: typeof camera.projectionMatrix) => void }
+    _jitterIndex: number
+  }
+  traaInternal.setViewOffset = (w: number, h: number) => {
+    camera.updateProjectionMatrix()
+    traaInternal._originalProjectionMatrix.copy(camera.projectionMatrix)
+    traaInternal._velocityNode.setProjectionMatrix(traaInternal._originalProjectionMatrix)
+    const [jx, jy] = haltonOffsets[traaInternal._jitterIndex % haltonOffsets.length]
+    camera.projectionMatrix.elements[8] += (2 * (jx - 0.5)) / Math.max(1, w)
+    camera.projectionMatrix.elements[9] -= (2 * (jy - 0.5)) / Math.max(1, h)
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
+  }
+
   const traaNode = traaPass as unknown as ReturnType<typeof vec4>
 
   const bloomPass = bloom(traaNode, 0.09, 0.45, 1.4)
