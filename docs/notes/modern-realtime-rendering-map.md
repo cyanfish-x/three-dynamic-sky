@@ -39,7 +39,31 @@ flowchart LR
 
 ---
 
-## 四、关联文档
+## 四、前沿扩展：虚拟化渲染全家桶与神经渲染坐标
+
+### 1. 虚拟化技术（Virtualized Rendering）的统一思想
+像操作系统虚拟内存一样，不再把整个世界硬塞进显存，而是**按当前屏幕像素的可见需求做“流式分页”**：
+
+| 技术名称 | 在 6 阶段地图中的位置 | 解决的痛点与原理 | UE 5.7 对应 |
+| :--- | :--- | :--- | :--- |
+| **Nanite（虚拟几何体）** | **Stage 1（几何端）** | 把亿级三角网切分为 Meshlet 簇树，按屏幕像素密度动态调度（1 三角形 ≈ 1 像素）并用 Compute 软件/硬件混合光栅化，消除手动 LOD 跳变 | `Nanite` |
+| **SVT（流式虚拟纹理）** | **Stage 1（材质读取）** | 将 32K/64K 巨型贴图切成 `128×128` 瓦片页，显存只保留镜头可见页，突破显存上限 | `Streaming Virtual Texturing` |
+| **RVT（运行时虚拟纹理）** | **Stage 1（材质烘焙缓存）** | 将多层地形混合、道路与贴花按视角实时烘焙进虚拟页，让每像素只需采样 1 次纹理 | `Runtime Virtual Texturing` |
+| **VSM（虚拟阴影贴图）** | **Stage 2（直接光与阴影）** | 逻辑上是 `16K×16K` 巨型阴影图，物理上仅给屏幕可见像素覆盖的阴影页分配显存，替代传统级联阴影并实现像素级锐利阴影 | `Virtual Shadow Maps` |
+
+*(注：同源思想还包括超大地形位移用的 `Virtual Heightfield Mesh`，以及体积云/体积雾里的 `Sparse Voxel / Clipmap` 稀疏体素分页。)*
+
+### 2. 神经渲染（Neural Rendering）的两条切入路线
+1. **路线 A — 替代 Stage 1（几何与材质表达）**：
+   - **NeRF / 3D Gaussian Splatting (3DGS)**：跳过传统三角形与 UV 贴图，用神经网络隐式场或数百万个带球谐颜色的 3D 高斯椭球直接拟合真实扫描世界。
+   - **Neural Texture Compression (NTC) / Neural Materials**：用极小神经网络压缩多张高分 PBR 贴图或复杂多层织物材质。
+2. **路线 B — 加速 Stage 3（GI/反射）与 Stage 6（降噪/超分）**：
+   - **Neural Radiance Caching (NRC)**：在线用轻量 MLP 缓存场景间接光辐射度，减少光追弹射次数。
+   - **DLSS Ray Reconstruction / 神经超分**：在 Stage 5~6 用神经网络取代传统手写 `TRAANode` + `DenoiseNode`，将极低采样的光追、SSGI 或体积云一帧重建为锐利高分画面。
+
+---
+
+## 五、关联文档
 
 - UE 5.7 + UDS 对标施工总表：[roadmap-ue5-uds-parity.md](./roadmap-ue5-uds-parity.md)
 - Hillaire (2020) 4-LUT 实时物理大气：[2026-12-06-hillaire-atmosphere-architecture.md](./2026-12-06-hillaire-atmosphere-architecture.md)
