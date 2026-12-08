@@ -94,6 +94,8 @@ export class SkyLightRig extends Group {
               }
             : undefined,
       })
+      // TODO(three-upgrade): Default `fade` back to `true` after upgrading past mrdoob/three.js#35889
+      // (fixes CSMShadowNode._updateShadowBounds using Math.max instead of Math.min for fade margin).
       csm.fade = csmOpts.fade ?? false
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       ;(this.sunLight.shadow as any).shadowNode = csm

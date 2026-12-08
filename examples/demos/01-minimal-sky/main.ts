@@ -228,9 +228,11 @@ async function init(): Promise<void> {
   const composedScene = vec4(withSsr, apHandle.outputNode.a)
   const traaPass = traa(composedScene, scenePassDepth, scenePassVelocity, camera)
 
-  // Three.js r184's camera.setViewOffset() breaks CSM shadow rendering in WebGPU;
-  // apply the exact same Halton subpixel jitter directly to projectionMatrix[8/9]
-  // while keeping unjittered projection matrices synced for VelocityNode.
+  // TODO(three-upgrade): Remove this setViewOffset monkey-patch and restore native TRAANode
+  // once Three.js is upgraded past r184 (already resolved on upstream dev).
+  // Workaround: Three.js r184's camera.setViewOffset() disables WebGPU CSM shadows;
+  // applying equivalent Halton subpixel jitter directly to projectionMatrix[8/9]
+  // preserves shadows while keeping unjittered projection matrices synced for VelocityNode.
   const halton = (idx: number, base: number) => {
     let f = 1
     let r = 0
