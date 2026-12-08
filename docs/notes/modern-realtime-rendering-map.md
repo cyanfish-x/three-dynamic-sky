@@ -61,6 +61,15 @@ flowchart LR
    - **Neural Radiance Caching (NRC)**：在线用轻量 MLP 缓存场景间接光辐射度，减少光追弹射次数。
    - **DLSS Ray Reconstruction / 神经超分**：在 Stage 5~6 用神经网络取代传统手写 `TRAANode` + `DenoiseNode`，将极低采样的光追、SSGI 或体积云一帧重建为锐利高分画面。
 
+### 3. 其他核心现代渲染支柱
+
+| 所属阶段 | 核心技术 | 解决的痛点与价值 |
+| :--- | :--- | :--- |
+| **Stage 1（管线底座）** | **GPU-Driven Rendering & Visibility Buffer**<br>（Compute 剔除 + `IndirectDraw` + Hi-Z） | 打破 CPU Draw Call 瓶颈：由 GPU Compute 完成视锥/Hi-Z 遮挡剔除与间接绘制调度；Visibility Buffer 仅写入三角形 ID 与实例 ID，大幅节省 G-Buffer 显存带宽 |
+| **Stage 1 & 3（复杂表面）** | **SSS（次表面散射）**、**OIT（顺序无关透明）**、**扩展 PBR BRDF**（Clearcoat / Anisotropy / Iridescence） | 分别解决皮肤/雪地/树叶透光（Three.js 已内置 `SSSNode`）、多层透明穿插排序错误，以及车漆、拉丝金属、薄膜干涉等特殊表面光学 |
+| **Stage 2 & 3（现代 GI 家族）** | **DDGI（动态探针 GI）**、**ReSTIR（时空蓄水池重采样）**、**Radiance Cascades（辐射级联）** | 比完整 Lumen 更易落地的现代全局光照路线：DDGI 适合 WebGPU Compute 探针网格；ReSTIR 支撑海量动态光源；Radiance Cascades 实现多尺度无噪点 GI |
+| **Stage 5（物理相机与色彩）** | **DoF（景深）**、**Motion Blur**、**Lens Flare**、**AgX 色调映射** | 物理镜头光学缺陷与新一代 **AgX** Tone Mapping（改善 ACES 在极高亮高饱和光下容易发黄失真的问题） |
+
 ---
 
 ## 五、关联文档
