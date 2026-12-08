@@ -74,11 +74,13 @@ flowchart LR
 | **Stage 1 / 3（角色：皮肤、毛发与布料）** | **Separable SSS（皮肤次表面）**、**Marschner / Kajiya-Kay 毛发**、**Charlie Sheen 布料绒面** | 还原人像/数字人写实光学质感：皮肤耳廓透红、发丝各向异性高光带、天鹅绒/丝绸边缘泛光 |
 | **Stage 1 / 4（GPU 粒子与烟雾特效）** | **Compute 百万级粒子**、**6-Way Lightmap（六向光照烟雾）**、**光流插帧 Flipbook** | 低成本实现雨雪、火星与动态浓烟，让烟雾粒子实时吃上动态太阳与月光受光 |
 | **Stage 5（物理相机与色彩）** | **DoF（景深）**、**Motion Blur**、**Lens Flare**、**AgX 色调映射** | 物理镜头光学缺陷与新一代 **AgX** Tone Mapping（改善 ACES 在极高亮高饱和光下容易发黄失真的问题） |
+| **跨阶段：风格化与 NPR** | **Painterly 油画 / Low-Poly / 三渲二 / 混合管线** | 对法线、色阶与后处理做艺术化改写（如《明日方舟：终末地》写实 PBR 场景 × PBR 化二次元角色），详见 [风格化与 NPR 全景指南](./stylized-and-npr-rendering.md) |
 
 ---
 
 ## 五、关联文档
 
+- 风格化与非真实感渲染（NPR）全景指南：[stylized-and-npr-rendering.md](./stylized-and-npr-rendering.md)
 - UE 5.7 + UDS 对标施工总表：[roadmap-ue5-uds-parity.md](./roadmap-ue5-uds-parity.md)
 - Hillaire (2020) 4-LUT 实时物理大气：[2026-12-06-hillaire-atmosphere-architecture.md](./2026-12-06-hillaire-atmosphere-architecture.md)
 - 天空与场景光照耦合（CSM + DynamicIBL）：[2026-12-07-sky-lighting-csm-and-dynamic-ibl.md](./2026-12-07-sky-lighting-csm-and-dynamic-ibl.md)
