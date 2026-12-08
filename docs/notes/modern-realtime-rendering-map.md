@@ -1,6 +1,6 @@
 # 现代实时渲染管线全局地图（UE 5.7 × Three.js WebGPU）
 
-从 3D 网格到屏幕最终像素，现代实时渲染引擎（Unreal Engine 5.7、Unity HDRP、Three.js WebGPU + TSL）的每一帧都可以归结为 **6 个顺序衔接的渲染阶段**。本文梳理一张完整的全局地图，讲清 PBR、CSM/VSM、IBL、AO、GI、Lumen、SSR、Hillaire 大气、体积云、Bloom、ACES、TAA/TSR 等核心技术各自所处的位置与视觉职责。
+从 3D 网格到屏幕最终像素，现代实时渲染引擎（Unreal Engine 5.7、Unity HDRP、Three.js WebGPU + TSL）的每一帧都可以归结为 **前置物理仿真（Stage 0）+ 6 个顺序衔接的渲染阶段（Stage 1~6）**。本文梳理一张完整的全局地图，讲清物理仿真与 PBR、CSM/VSM、IBL、AO、GI、Lumen、SSR、Hillaire 大气、体积云、Bloom、ACES、TAA/TSR 等核心技术各自所处的位置与职责。
 
 ---
 
@@ -8,7 +8,8 @@
 
 ```mermaid
 flowchart LR
-    S1["1. 几何与 PBR 材质<br/>Albedo / Roughness / Normal"] --> S2["2. 直接光与阴影<br/>GGX / CSM / VSM / PCSS"]
+    S0["0. 物理与动画仿真<br/>重力 / 流体 / CFD 风场 / 布料"] --> S1["1. 几何与 PBR 材质<br/>Albedo / Roughness / Normal"]
+    S1 --> S2["2. 直接光与阴影<br/>GGX / CSM / VSM / PCSS"]
     S2 --> S3["3. 间接光与反射<br/>IBL / AO / GI / SSR / Lumen"]
     S3 --> S4["4. 大气、体积云与雾效<br/>Hillaire 4-LUT / Clouds / Fog"]
     S4 --> S5["5. 相机光学后处理<br/>Exposure / Bloom / ACES / Grading"]
@@ -17,10 +18,11 @@ flowchart LR
 
 ---
 
-## 二、6 大阶段逐层拆解
+## 二、全管线逐层拆解
 
 | 阶段 | 核心技术名词 | 人眼看到的真实视觉差异（缺了会怎样） | UE 5.7 方案 | Three.js WebGPU / 本项目 |
 | :--- | :--- | :--- | :--- | :--- |
+| **0. 物理与动画仿真**<br>*(前置动力学)* | **重力与刚体碰撞**、**XPBD 布料/毛发**、**CFD 风场 / 流体**、**GPU 粒子** | 决定每帧物体去哪、布料如何垂坠、风吹雨雪与流体如何运动（不负责画画，详见 [物理与动画仿真专题](./physics-simulation-and-dynamics.md)） | Chaos 物理 / Niagara GPU 仿真 | GPU 粒子重力与风场（Phase 3 天气） |
 | **1. 几何与材质** | **PBR**（Albedo / Roughness / Metalness / Normal）、G-Buffer / MRT、各向异性滤波 / `fwidth` 解析抗锯齿 | 区分金属、石块、磨砂塑料的物理质感；低掠射角远景纹理不闪烁、不出莫尔纹 | Nanite + PBR G-Buffer | `MeshStandardNodeMaterial` + TSL `fwidth`（已落地） |
 | **2. 直接光与阴影** | **DirectionalLight**、**GGX BRDF**、**CSM / VSM / PCSS**、Contact Shadows | 太阳/月亮的亮暗面与镜面高光、远近都清晰的实体阴影、物体接缝贴合 | VSM（虚拟阴影贴图）+ 动态 `Source Angle` 软半影 | `SkyLightRig` + 4 级 `CSMShadowNode`（已落地） |
 | **3. 间接光与反射**<br>*(真实体积感核心)* | **IBL（环境光）**<br>**AO（环境光遮蔽）**<br>**GI（全局光照）**<br>**SSR / 反射探针** | ① 背光面不是死黑，被 360° 天空照亮<br>② **墙角与球底自然柔暗**（天光被遮挡）<br>③ 地面/墙面把直射光反弹到暗部、产生色彩溢出<br>④ **金属球反射棋盘格地板**、水面映远山 | **SkyLight**<br>**Lumen AO**<br>**Lumen GI**<br>**Lumen Reflections**（Screen Trace → SDF/硬件光追 → SkyLight 三层接力） | `DynamicIBL` PMREM（已落地）<br>`GTAONode`（原生可用）<br>`SSGINode`（原生可用）<br>`SSRNode` / `CubeCamera`（原生可用） |
@@ -69,10 +71,10 @@ flowchart LR
 | **Stage 1 & 3（复杂表面）** | **SSS（次表面散射）**、**OIT（顺序无关透明）**、**扩展 PBR BRDF**（Clearcoat / Anisotropy / Iridescence） | 分别解决皮肤/雪地/树叶透光（Three.js 已内置 `SSSNode`）、多层透明穿插排序错误，以及车漆、拉丝金属、薄膜干涉等特殊表面光学 |
 | **Stage 2 & 3（现代 GI 家族）** | **DDGI（动态探针 GI）**、**ReSTIR（时空蓄水池重采样）**、**Radiance Cascades（辐射级联）** | 比完整 Lumen 更易落地的现代全局光照路线：DDGI 适合 WebGPU Compute 探针网格；ReSTIR 支撑海量动态光源；Radiance Cascades 实现多尺度无噪点 GI |
 | **Stage 1 / 3 / 4（跨阶段：水体与海洋）** | **Gerstner / FFT 频谱海浪**、**Fresnel 反射/折射**、**Beer-Lambert 水深吸收**、**浪尖散射 / 焦散（Caustics）** | 横跨几何动力学、界面光学与水下参与介质：Compute 2D IFFT 生成大洋波浪与泡沫；浅水清澈、深水呈青蓝；逆光浪脊透绿；水底动态焦散光网 |
-| **Stage 1 / 2 / 3 / 6（跨阶段：植被与草地）** | **GPU-Driven 实例化草地**、**顶点风场/交互压弯**、**Two-Sided Foliage（双面透光）**、**Alpha-to-Coverage** | 支撑千万级草叶与森林：叶片背光透绿、随风摆动、解决 `AlphaTest` 远景缩水变秃并结合 TAA 抑制树叶闪烁 |
+| **Stage 1 / 2 / 3 / 6（跨阶段：植被与草地）** | **GPU-Driven 实例化草地**、**Two-Sided Foliage（双面透光）**、**Alpha-to-Coverage** | 支撑千万级草叶与森林：叶片背光透绿、解决 `AlphaTest` 远景缩水变秃并结合 TAA 抑制树叶闪烁（风吹与踩踏动力学见 Stage 0） |
 | **Stage 1 / 2（跨阶段：大世界地形）** | **CDLOD / Geometry Clipmap**、**Triplanar 三平面映射**、**Height-Blend / 随机平铺** | 无缝衔接百公里地形细节与远山轮廓，消除陡峭崖壁 UV 拉伸与大面积草地/岩石纹理重复感 |
 | **Stage 1 / 3（角色：皮肤、毛发与布料）** | **Separable SSS（皮肤次表面）**、**Marschner / Kajiya-Kay 毛发**、**Charlie Sheen 布料绒面** | 还原人像/数字人写实光学质感：皮肤耳廓透红、发丝各向异性高光带、天鹅绒/丝绸边缘泛光 |
-| **Stage 1 / 4（GPU 粒子与烟雾特效）** | **Compute 百万级粒子**、**6-Way Lightmap（六向光照烟雾）**、**光流插帧 Flipbook** | 低成本实现雨雪、火星与动态浓烟，让烟雾粒子实时吃上动态太阳与月光受光 |
+| **Stage 1 / 4（烟雾与 VFX 着色）** | **6-Way Lightmap（六向光照烟雾）**、**光流插帧 Flipbook** | 低成本让烟雾与粒子吃上动态太阳/月光受光（粒子重力与运动仿真见 Stage 0） |
 | **Stage 5（物理相机与色彩）** | **DoF（景深）**、**Motion Blur**、**Lens Flare**、**AgX 色调映射** | 物理镜头光学缺陷与新一代 **AgX** Tone Mapping（改善 ACES 在极高亮高饱和光下容易发黄失真的问题） |
 | **跨阶段：风格化与 NPR** | **Painterly 油画 / Low-Poly / 三渲二 / 混合管线** | 对法线、色阶与后处理做艺术化改写（如《明日方舟：终末地》写实 PBR 场景 × PBR 化二次元角色），详见 [风格化与 NPR 全景指南](./stylized-and-npr-rendering.md) |
 
@@ -80,6 +82,7 @@ flowchart LR
 
 ## 五、关联文档
 
+- 前置物理与动画仿真（Stage 0）：[physics-simulation-and-dynamics.md](./physics-simulation-and-dynamics.md)
 - 风格化与非真实感渲染（NPR）全景指南：[stylized-and-npr-rendering.md](./stylized-and-npr-rendering.md)
 - UE 5.7 + UDS 对标施工总表：[roadmap-ue5-uds-parity.md](./roadmap-ue5-uds-parity.md)
 - Hillaire (2020) 4-LUT 实时物理大气：[2026-12-06-hillaire-atmosphere-architecture.md](./2026-12-06-hillaire-atmosphere-architecture.md)
