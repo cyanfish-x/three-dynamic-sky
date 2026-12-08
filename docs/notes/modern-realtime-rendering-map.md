@@ -69,6 +69,10 @@ flowchart LR
 | **Stage 1 & 3（复杂表面）** | **SSS（次表面散射）**、**OIT（顺序无关透明）**、**扩展 PBR BRDF**（Clearcoat / Anisotropy / Iridescence） | 分别解决皮肤/雪地/树叶透光（Three.js 已内置 `SSSNode`）、多层透明穿插排序错误，以及车漆、拉丝金属、薄膜干涉等特殊表面光学 |
 | **Stage 2 & 3（现代 GI 家族）** | **DDGI（动态探针 GI）**、**ReSTIR（时空蓄水池重采样）**、**Radiance Cascades（辐射级联）** | 比完整 Lumen 更易落地的现代全局光照路线：DDGI 适合 WebGPU Compute 探针网格；ReSTIR 支撑海量动态光源；Radiance Cascades 实现多尺度无噪点 GI |
 | **Stage 1 / 3 / 4（跨阶段：水体与海洋）** | **Gerstner / FFT 频谱海浪**、**Fresnel 反射/折射**、**Beer-Lambert 水深吸收**、**浪尖散射 / 焦散（Caustics）** | 横跨几何动力学、界面光学与水下参与介质：Compute 2D IFFT 生成大洋波浪与泡沫；浅水清澈、深水呈青蓝；逆光浪脊透绿；水底动态焦散光网 |
+| **Stage 1 / 2 / 3 / 6（跨阶段：植被与草地）** | **GPU-Driven 实例化草地**、**顶点风场/交互压弯**、**Two-Sided Foliage（双面透光）**、**Alpha-to-Coverage** | 支撑千万级草叶与森林：叶片背光透绿、随风摆动、解决 `AlphaTest` 远景缩水变秃并结合 TAA 抑制树叶闪烁 |
+| **Stage 1 / 2（跨阶段：大世界地形）** | **CDLOD / Geometry Clipmap**、**Triplanar 三平面映射**、**Height-Blend / 随机平铺** | 无缝衔接百公里地形细节与远山轮廓，消除陡峭崖壁 UV 拉伸与大面积草地/岩石纹理重复感 |
+| **Stage 1 / 3（角色：皮肤、毛发与布料）** | **Separable SSS（皮肤次表面）**、**Marschner / Kajiya-Kay 毛发**、**Charlie Sheen 布料绒面** | 还原人像/数字人写实光学质感：皮肤耳廓透红、发丝各向异性高光带、天鹅绒/丝绸边缘泛光 |
+| **Stage 1 / 4（GPU 粒子与烟雾特效）** | **Compute 百万级粒子**、**6-Way Lightmap（六向光照烟雾）**、**光流插帧 Flipbook** | 低成本实现雨雪、火星与动态浓烟，让烟雾粒子实时吃上动态太阳与月光受光 |
 | **Stage 5（物理相机与色彩）** | **DoF（景深）**、**Motion Blur**、**Lens Flare**、**AgX 色调映射** | 物理镜头光学缺陷与新一代 **AgX** Tone Mapping（改善 ACES 在极高亮高饱和光下容易发黄失真的问题） |
 
 ---
