@@ -68,6 +68,7 @@ flowchart LR
 | **Stage 1（管线底座）** | **GPU-Driven Rendering & Visibility Buffer**<br>（Compute 剔除 + `IndirectDraw` + Hi-Z） | 打破 CPU Draw Call 瓶颈：由 GPU Compute 完成视锥/Hi-Z 遮挡剔除与间接绘制调度；Visibility Buffer 仅写入三角形 ID 与实例 ID，大幅节省 G-Buffer 显存带宽 |
 | **Stage 1 & 3（复杂表面）** | **SSS（次表面散射）**、**OIT（顺序无关透明）**、**扩展 PBR BRDF**（Clearcoat / Anisotropy / Iridescence） | 分别解决皮肤/雪地/树叶透光（Three.js 已内置 `SSSNode`）、多层透明穿插排序错误，以及车漆、拉丝金属、薄膜干涉等特殊表面光学 |
 | **Stage 2 & 3（现代 GI 家族）** | **DDGI（动态探针 GI）**、**ReSTIR（时空蓄水池重采样）**、**Radiance Cascades（辐射级联）** | 比完整 Lumen 更易落地的现代全局光照路线：DDGI 适合 WebGPU Compute 探针网格；ReSTIR 支撑海量动态光源；Radiance Cascades 实现多尺度无噪点 GI |
+| **Stage 1 / 3 / 4（跨阶段：水体与海洋）** | **Gerstner / FFT 频谱海浪**、**Fresnel 反射/折射**、**Beer-Lambert 水深吸收**、**浪尖散射 / 焦散（Caustics）** | 横跨几何动力学、界面光学与水下参与介质：Compute 2D IFFT 生成大洋波浪与泡沫；浅水清澈、深水呈青蓝；逆光浪脊透绿；水底动态焦散光网 |
 | **Stage 5（物理相机与色彩）** | **DoF（景深）**、**Motion Blur**、**Lens Flare**、**AgX 色调映射** | 物理镜头光学缺陷与新一代 **AgX** Tone Mapping（改善 ACES 在极高亮高饱和光下容易发黄失真的问题） |
 
 ---
