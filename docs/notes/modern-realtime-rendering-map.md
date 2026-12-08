@@ -1,10 +1,20 @@
-# 现代实时渲染管线全局地图（UE 5.7 × Three.js WebGPU）
+# 计算机图形学三大支柱与现代实时渲染全局地图
 
-从 3D 网格到屏幕最终像素，现代实时渲染引擎（Unreal Engine 5.7、Unity HDRP、Three.js WebGPU + TSL）的每一帧都可以归结为 **前置物理仿真（Stage 0）+ 6 个顺序衔接的渲染阶段（Stage 1~6）**。本文梳理一张完整的全局地图，讲清物理仿真与 PBR、CSM/VSM、IBL、AO、GI、Lumen、SSR、Hillaire 大气、体积云、Bloom、ACES、TAA/TSR 等核心技术各自所处的位置与职责。
+古典计算机图形学由 **Modeling（建模与生成）→ Simulation（物理与动画仿真）→ Rendering（渲染）** 三大支柱构成。本文给出一张涵盖三大支柱及 **UE 5.7 × Three.js WebGPU** 实时单帧流水线（Stage 0~6）的全局地图，厘清各项核心技术的边界与职责。
 
 ---
 
-## 一、单帧渲染全景流水线
+## 一、图形学三大支柱总览
+
+| 三大支柱 | 核心回答的问题 | 运行时机 | 专题笔记 |
+| :--- | :--- | :--- | :--- |
+| **1. Modeling（建模与生成）** | 世界里有什么、地形和资产长什么样 | 离线 / 初始化加载期 | [几何建模与程序化生成（PCG & 地貌侵蚀）](./modeling-and-pcg.md) |
+| **2. Simulation（物理与动画仿真）** | 物体、布料、流体与粒子这一帧怎么动 | 每帧渲染前（**Stage 0**） | [前置物理与动画仿真（重力 / 流体 / CFD 风场）](./physics-simulation-and-dynamics.md) |
+| **3. Rendering（真实感 / 风格化渲染）** | 相机看到的每个像素最终是什么颜色 | 每帧渲染（**Stage 1~6**） | 本文第二节以下 + [风格化与 NPR 全景指南](./stylized-and-npr-rendering.md) |
+
+---
+
+## 二、单帧实时渲染全景流水线（Stage 0 ~ Stage 6）
 
 ```mermaid
 flowchart LR
@@ -18,7 +28,7 @@ flowchart LR
 
 ---
 
-## 二、全管线逐层拆解
+## 三、全管线逐层拆解
 
 | 阶段 | 核心技术名词 | 人眼看到的真实视觉差异（缺了会怎样） | UE 5.7 方案 | Three.js WebGPU / 本项目 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -27,12 +37,12 @@ flowchart LR
 | **2. 直接光与阴影** | **DirectionalLight**、**GGX BRDF**、**CSM / VSM / PCSS**、Contact Shadows | 太阳/月亮的亮暗面与镜面高光、远近都清晰的实体阴影、物体接缝贴合 | VSM（虚拟阴影贴图）+ 动态 `Source Angle` 软半影 | `SkyLightRig` + 4 级 `CSMShadowNode`（已落地） |
 | **3. 间接光与反射**<br>*(真实体积感核心)* | **IBL（环境光）**<br>**AO（环境光遮蔽）**<br>**GI（全局光照）**<br>**SSR / 反射探针** | ① 背光面不是死黑，被 360° 天空照亮<br>② **墙角与球底自然柔暗**（天光被遮挡）<br>③ 地面/墙面把直射光反弹到暗部、产生色彩溢出<br>④ **金属球反射棋盘格地板**、水面映远山 | **SkyLight**<br>**Lumen AO**<br>**Lumen GI**<br>**Lumen Reflections**（Screen Trace → SDF/硬件光追 → SkyLight 三层接力） | `DynamicIBL` PMREM（已落地）<br>`GTAONode`（原生可用）<br>`SSGINode`（原生可用）<br>`SSRNode` / `CubeCamera`（原生可用） |
 | **4. 参与介质**<br>*(天空库主战场)* | **物理大气（Hillaire 4-LUT）**<br>**空气透视（Aerial Perspective）**<br>**体积云（Volumetric Clouds）**<br>**高度雾 / 体积雾（God Rays）** | 蓝天、晚霞、地平线渐变、远山逐层退远的淡蓝雾气、带银边与云影的立体云层、山谷丁达尔光束 | `SkyAtmosphere`<br>`VolumetricCloud`<br>`ExponentialHeightFog`<br>`VolumetricFog` | Hillaire 4-LUT + 真实月面/星表 + 解析高度雾 `fog`（已落地）<br>实时体积云（Phase 2）<br>Froxel 体积光（Phase 4） |
-| **5. 相机光学后处理**<br>*(HDR → 显示器)* | **Auto Exposure（自动曝光）**<br>**Bloom（光学泛光）**<br>**Tone Mapping（ACES / AgX）**<br>**Color Grading（色彩分级）** | ① 昼夜或明暗场景切换自动适配亮度<br>② 太阳/亮灯周围产生柔和光学泛光<br>③ 把 `0~30+` 的线性 HDR 物理亮度平滑压缩进显示器 `0~1`，防止高光死白断层<br>④ 电影感色调统一 | PostProcessVolume（Eye Adaptation + Bloom + ACES + Grading） | `PostProcessing` + `bloom()` + `ACESFilmic` + 全局 `contrast` / `saturation`（已落地） |
+| **5. 相机光学后处理**<br>*(HDR → 显示器)* | **Auto Exposure（自动曝光）**<br>**Bloom（光学泛光）**<br>**动态模糊（Motion Blur）**<br>**Tone Mapping（ACES / AgX）**<br>**Color Grading（色彩分级）** | ① 昼夜或明暗场景切换自动适配亮度<br>② 太阳/亮灯周围产生柔和光学泛光<br>③ 沿 `velocity` 速度缓冲模拟快门运动拖影<br>④ 把 `0~30+` 的线性 HDR 压缩进显示器 `0~1`，防止高光死白<br>⑤ 电影感色调统一 | PostProcessVolume（Eye Adaptation + Bloom + Motion Blur + ACES） | `PostProcessing` + `bloom()` + `ACESFilmic` + 全局 `contrast` / `saturation`（已落地） |
 | **6. 抗锯齿与时序降噪** | **TAA / TRAA / TSR**、**Denoise** | 消除几何边缘锯齿；更关键的是**按运动矢量复用前几帧采样结果**，让 SSGI、SSR、体积云、软阴影能以极低单帧开销跑出干净无噪点的画面 | TSR（时序超分）+ Lumen Denoiser | `TRAANode` / `DenoiseNode`（原生可用） |
 
 ---
 
-## 三、建立渲染直觉的 4 条核心规律
+## 四、建立渲染直觉的 4 条核心规律
 
 1. **阶段 1 + 2 管「物理骨架」**：材质反照率是否准确、法线与阴影是否贴合不漏光，决定了画面的基础可信度。
 2. **阶段 3 管「落地感与体积感」**：单靠直射光 + 天空 IBL，物体仍会有轻微的“悬浮塑料感”；加上 **AO（接触/天光遮蔽）+ GI（地面反弹光）+ SSR（真实几何反射）**，球体、建筑和山体才会真正“长”在世界里。
@@ -41,7 +51,7 @@ flowchart LR
 
 ---
 
-## 四、前沿扩展：虚拟化渲染全家桶与神经渲染坐标
+## 五、前沿扩展：虚拟化渲染全家桶与神经渲染坐标
 
 ### 1. 虚拟化技术（Virtualized Rendering）的统一思想
 像操作系统虚拟内存一样，不再把整个世界硬塞进显存，而是**按当前屏幕像素的可见需求做“流式分页”**：
@@ -75,15 +85,16 @@ flowchart LR
 | **Stage 1 / 2（跨阶段：大世界地形）** | **CDLOD / Geometry Clipmap**、**Triplanar 三平面映射**、**Height-Blend / 随机平铺** | 无缝衔接百公里地形细节与远山轮廓，消除陡峭崖壁 UV 拉伸与大面积草地/岩石纹理重复感 |
 | **Stage 1 / 3（角色：皮肤、毛发与布料）** | **Separable SSS（皮肤次表面）**、**Marschner / Kajiya-Kay 毛发**、**Charlie Sheen 布料绒面** | 还原人像/数字人写实光学质感：皮肤耳廓透红、发丝各向异性高光带、天鹅绒/丝绸边缘泛光 |
 | **Stage 1 / 4（烟雾与 VFX 着色）** | **6-Way Lightmap（六向光照烟雾）**、**光流插帧 Flipbook** | 低成本让烟雾与粒子吃上动态太阳/月光受光（粒子重力与运动仿真见 Stage 0） |
-| **Stage 5（物理相机与色彩）** | **DoF（景深）**、**Motion Blur**、**Lens Flare**、**AgX 色调映射** | 物理镜头光学缺陷与新一代 **AgX** Tone Mapping（改善 ACES 在极高亮高饱和光下容易发黄失真的问题） |
+| **Stage 5（物理相机与色彩）** | **DoF（景深）**、**动态模糊（Motion Blur）**、**Lens Flare**、**AgX 色调映射** | 物理镜头光学缺陷与新一代 **AgX** Tone Mapping（改善 ACES 在极高亮高饱和光下容易发黄失真的问题） |
 | **跨阶段：风格化与 NPR** | **Painterly 油画 / Low-Poly / 三渲二 / 混合管线** | 对法线、色阶与后处理做艺术化改写（如《明日方舟：终末地》写实 PBR 场景 × PBR 化二次元角色），详见 [风格化与 NPR 全景指南](./stylized-and-npr-rendering.md) |
 
 ---
 
-## 五、关联文档
+## 六、关联文档
 
-- 前置物理与动画仿真（Stage 0）：[physics-simulation-and-dynamics.md](./physics-simulation-and-dynamics.md)
-- 风格化与非真实感渲染（NPR）全景指南：[stylized-and-npr-rendering.md](./stylized-and-npr-rendering.md)
+- 支柱 1 — 几何建模与程序化生成（PCG & 地貌侵蚀）：[modeling-and-pcg.md](./modeling-and-pcg.md)
+- 支柱 2 — 前置物理与动画仿真（Stage 0）：[physics-simulation-and-dynamics.md](./physics-simulation-and-dynamics.md)
+- 支柱 3 专项 — 风格化与非真实感渲染（NPR）：[stylized-and-npr-rendering.md](./stylized-and-npr-rendering.md)
 - UE 5.7 + UDS 对标施工总表：[roadmap-ue5-uds-parity.md](./roadmap-ue5-uds-parity.md)
 - Hillaire (2020) 4-LUT 实时物理大气：[2026-12-06-hillaire-atmosphere-architecture.md](./2026-12-06-hillaire-atmosphere-architecture.md)
 - 天空与场景光照耦合（CSM + DynamicIBL）：[2026-12-07-sky-lighting-csm-and-dynamic-ibl.md](./2026-12-07-sky-lighting-csm-and-dynamic-ibl.md)
